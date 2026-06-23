@@ -2,14 +2,16 @@
 
 ## Run command
 ```bash
-cd ~/Documents/Projects/job_finder && streamlit run app.py
+cd ~/Projects/job_finder && streamlit run app.py
 ```
+Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live location).
+`~/Documents/Projects/job_finder` is a stale path from before the project moved — do not use it.
 
 ## Backup system
-- Script: `bash ~/Documents/Projects/job_finder/backup.sh`
-- Saves to: `backups/YYYYMMDD_HHMMSS/` — captures all .py files, pages/, tests/, .env, DBs, config files
-- Keeps 10 most recent snapshots, prunes older ones automatically
-- **"Save" or "backup" = run `bash ~/Documents/Projects/job_finder/backup.sh`**
+- Script: `bash ~/Projects/job_finder/backup.sh`
+- Saves local snapshot to `backups/YYYYMMDD_HHMMSS/` (keeps 10) — captures all .py files, pages/, tests/, .env, DBs, config files
+- Also mirrors the live tree to `~/Documents/Projects/job_finder/` (off-tree canonical copy)
+- **"Save" or "backup" = run `bash ~/Projects/job_finder/backup.sh`**
 
 ## Architecture: 48 Python files total
 

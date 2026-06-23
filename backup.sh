@@ -5,7 +5,8 @@
 
 set -euo pipefail
 
-PROJ="/Users/joshuasears/Documents/Projects/job_finder"
+PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CANONICAL="/Users/joshuasears/Documents/Projects/job_finder"
 DEST="$PROJ/backups/$(date +"%Y%m%d_%H%M%S")"
 
 mkdir -p "$DEST"
@@ -41,3 +42,11 @@ echo "=============================="
 ls -1d "$PROJ/backups"/[0-9]* 2>/dev/null | sort -r | tail -n +11 | while read old; do
     rm -rf "$old" && echo "  Pruned old backup: $(basename $old)"
 done
+
+# Mirror off the live tree — local backups/ alone shares a disk (and parent
+# directory) with the live code, so it's not real redundancy on its own.
+rsync -a --delete \
+  --exclude='backups/' --exclude='__pycache__/' --exclude='*.pyc' --exclude='.DS_Store' \
+  --exclude='chroma_db/' --exclude='cache/' --exclude='*.db-shm' --exclude='*.db-wal' \
+  "$PROJ/" "$CANONICAL/"
+echo "Synced to $CANONICAL"

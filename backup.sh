@@ -20,11 +20,13 @@ rsync -a \
   --exclude='cache/' \
   --exclude='*.db-shm' \
   --exclude='*.db-wal' \
+  --exclude='.env' \
+  --exclude='.env.*' \
   "$PROJ/" "$DEST/"
 
 # Counts for verification
 PY_COUNT=$(find "$DEST" -name "*.py" | wc -l | tr -d ' ')
-ENV_CHECK=$([ -f "$DEST/.env" ] && echo "YES" || echo "MISSING")
+ENV_CHECK="excluded (restore keys from provider dashboards, not backup)"
 DB_CHECK=$([ -f "$DEST/applications.db" ] && echo "YES" || echo "MISSING")
 PAGES_COUNT=$(find "$DEST/pages" -name "*.py" 2>/dev/null | wc -l | tr -d ' ')
 TESTS_COUNT=$(find "$DEST/tests" -name "*.py" 2>/dev/null | wc -l | tr -d ' ')
@@ -48,5 +50,6 @@ done
 rsync -a --delete \
   --exclude='backups/' --exclude='__pycache__/' --exclude='*.pyc' --exclude='.DS_Store' \
   --exclude='chroma_db/' --exclude='cache/' --exclude='*.db-shm' --exclude='*.db-wal' \
+  --exclude='.env' --exclude='.env.*' \
   "$PROJ/" "$CANONICAL/"
 echo "Synced to $CANONICAL"

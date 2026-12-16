@@ -165,7 +165,7 @@ _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 def add_column_if_missing(conn, table: str, column: str, definition: str):
     """
     ALTER TABLE … ADD COLUMN, safe to run even if the column already exists.
-    Uses IF NOT EXISTS on PostgreSQL; try/except on SQLite.
+    Uses IF NOT EXISTS on PostgreSQL; checks PRAGMA table_info on SQLite.
     table and column are validated against a strict identifier whitelist —
     DDL cannot be parameterized, so we guard the call site instead.
     """
@@ -174,8 +174,7 @@ def add_column_if_missing(conn, table: str, column: str, definition: str):
     if IS_POSTGRES:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")
     else:
-        try:
+        cols = {dict(r)["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
             conn.commit()
-        except Exception:
-            logging.getLogger(__name__).warning("suppressed error", exc_info=True)

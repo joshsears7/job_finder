@@ -184,6 +184,18 @@ with st.sidebar:
 if not _auth_gate():
     st.stop()
 
+# ── Account controls on every page ────────────────────────────────
+with st.sidebar:
+    _who = (
+        "Guest" if st.session_state.get("is_guest") else st.session_state.get("auth_user_name", "")
+    )
+    _acct_l, _acct_r = st.columns([3, 2])
+    _acct_l.caption(f"Signed in as **{_who}**")
+    if _acct_r.button("Sign out", key="sidebar_sign_out", use_container_width=True):
+        # Everything in session state is per-user; none of it may carry over to the next login.
+        st.session_state.clear()
+        st.rerun()
+
 # ── Guest banner + "save my work" ─────────────────────────────────
 if st.session_state.get("is_guest"):
     import guest as _guest

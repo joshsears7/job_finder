@@ -555,8 +555,11 @@ if "jobs" in st.session_state and st.session_state.jobs:
         with bs_col:
             if st.button("Save All Visible", key="batch_save_btn", use_container_width=True):
                 _rv = st.session_state.get("active_resume_version")
+                _uid = st.session_state.get("active_user_id", 1)
                 saved_count = sum(
-                    1 for j in jobs if tracker.save_job(j, j.get("score", 0), resume_version=_rv)
+                    1
+                    for j in jobs
+                    if tracker.save_job(j, j.get("score", 0), resume_version=_rv, user_id=_uid)
                 )
                 st.success(f"Saved {saved_count} new job(s).")
                 st.rerun()
@@ -753,12 +756,15 @@ if "jobs" in st.session_state and st.session_state.jobs:
                             )
         ca, cb, cc, cd = st.columns([1.3, 1.5, 2.2, 1.5])
         with ca:
-            if tracker.is_saved(j["id"]):
+            if tracker.is_saved(j["id"], st.session_state.get("active_user_id", 1)):
                 st.button("✅ Saved", key=f"sv_{j['id']}", disabled=True, use_container_width=True)
             else:
                 if st.button("Save", key=f"sv_{j['id']}", use_container_width=True):
                     tracker.save_job(
-                        j, s, resume_version=st.session_state.get("active_resume_version")
+                        j,
+                        s,
+                        resume_version=st.session_state.get("active_resume_version"),
+                        user_id=st.session_state.get("active_user_id", 1),
                     )
                     st.rerun()
         with cb:

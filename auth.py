@@ -9,11 +9,43 @@ Works with SQLite locally and PostgreSQL on cloud (via db.py).
 import hashlib
 import hmac
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import bcrypt
+import jwt
 
 import db
+
+# ── JWT config ────────────────────────────────────────────────────
+_JWT_ALGORITHM = "HS256"
+_JWT_TTL_DAYS = 7
+
+
+def _jwt_secret() -> str:
+    secret = os.getenv("JWT_SECRET", "")
+    if len(secret) < 32:
+        raise RuntimeError(
+            "JWT_SECRET is not set. Add a random 32-char hex string to your .env file. "
+            'Generate one with: python3 -c "import secrets; print(secrets.token_hex(32))"'
+        )
+    return secret
+
+
+def create_token(user_id: int, name: str) -> str:
+    """Issue a signed JWT valid for 7 days."""
+    payload = {
+        "sub": str(user_id),
+        "name": name,
+        "exp": datetime.now(UTC) + timedelta(days=_JWT_TTL_DAYS),
+    }
+    return jwt.encode(payload, _jwt_secret(), algorithm=_JWT_ALGORITHM)
+
+
+def decode_token(token: str) -> dict:
+    """Decode and verify a JWT. Returns payload dict or raises jwt.PyJWTError."""
+    return jwt.decode(token, _jwt_secret(), algorithms=[_JWT_ALGORITHM])
+
 
 _SQLITE_PATH = Path(__file__).parent / "users.db"
 DEMO_EMAIL = "demo@careeriq.app"
@@ -108,6 +140,7 @@ def ensure_demo_user() -> dict:
         row = dict(row)
         try:
             import demo_seed
+
             demo_seed.seed(row["id"])
         except Exception:
             pass
@@ -121,6 +154,7 @@ def ensure_demo_user() -> dict:
     conn.close()
     try:
         import demo_seed
+
         demo_seed.seed(user_id)
     except Exception:
         pass

@@ -11,9 +11,14 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+import jwt as _pyjwt
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+
+load_dotenv(Path(__file__).parent / ".env")
 
 import analytics
 import auth as _auth
@@ -37,7 +42,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
-    allow_headers=["X-API-Key", "Content-Type"],
+    allow_headers=["X-API-Key", "Content-Type", "Authorization"],
 )
 
 
@@ -88,6 +93,31 @@ def _check_key(x_api_key: str = Header(default="")):
     if x_api_key != _API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
     return x_api_key
+
+
+class _AuthUser:
+    def __init__(self, user_id: int, name: str):
+        self.id = user_id
+        self.name = name
+
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def _current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> _AuthUser:
+    """Validate a Bearer JWT and return the authenticated user. Raises 401 on failure."""
+    if not creds:
+        raise HTTPException(status_code=401, detail="Authorization header required")
+    try:
+        payload = _auth.decode_token(creds.credentials)
+    except _pyjwt.ExpiredSignatureError as err:
+        raise HTTPException(status_code=401, detail="Token expired — please log in again") from err
+    except _pyjwt.PyJWTError as err:
+        raise HTTPException(status_code=401, detail="Invalid token") from err
+    try:
+        return _AuthUser(user_id=int(payload["sub"]), name=payload.get("name", ""))
+    except (KeyError, ValueError) as err:
+        raise HTTPException(status_code=401, detail="Malformed token") from err
 
 
 # ── Models ────────────────────────────────────────────────────────
@@ -193,7 +223,8 @@ def register(req: RegisterRequest, _rl=Depends(_rate_limit)):
     result = _auth.register(req.email, req.name, req.password)
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=result["error"])
-    return {"user_id": result["user_id"], "name": req.name}
+    token = _auth.create_token(result["user_id"], req.name)
+    return {"token": token, "user_id": result["user_id"], "name": req.name}
 
 
 @app.post("/auth/login")
@@ -201,7 +232,8 @@ def login(req: LoginRequest, _rl=Depends(_rate_limit)):
     result = _auth.login(req.email, req.password)
     if not result["ok"]:
         raise HTTPException(status_code=401, detail=result["error"])
-    return {"user_id": result["user_id"], "name": result["name"]}
+    token = _auth.create_token(result["user_id"], result["name"])
+    return {"token": token, "user_id": result["user_id"], "name": result["name"]}
 
 
 # ── Resume Scoring ────────────────────────────────────────────────
@@ -315,10 +347,10 @@ def similar_jobs(job_id: str, n: int = 5):
 # ── Applications ──────────────────────────────────────────────────
 
 
-@app.get("/applications", dependencies=[Depends(_check_key)])
-def get_applications():
-    """Return all tracked job applications."""
-    return {"applications": tracker.get_all()}
+@app.get("/applications")
+def get_applications(user: _AuthUser = Depends(_current_user)):
+    """Return tracked job applications for the authenticated user."""
+    return {"applications": tracker.get_all(user_id=user.id)}
 
 
 # ── Analytics ─────────────────────────────────────────────────────

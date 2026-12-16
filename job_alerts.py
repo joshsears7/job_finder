@@ -21,16 +21,31 @@ from email.mime.text import MIMEText
 
 import requests
 
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "job_alerts_config.json")
+_CONFIG_DIR = os.path.dirname(os.path.abspath(__file__))
+# Legacy single-user file kept for backwards-compat migration on first load
+_LEGACY_CONFIG_FILE = os.path.join(_CONFIG_DIR, "job_alerts_config.json")
+
+
+def _config_file(user_id: int = 1) -> str:
+    return os.path.join(_CONFIG_DIR, f"job_alerts_config_{user_id}.json")
 
 
 # ── Config helpers ────────────────────────────────────────────────
 
 
-def load_config() -> dict:
-    if os.path.exists(CONFIG_FILE):
+def load_config(user_id: int = 1) -> dict:
+    path = _config_file(user_id)
+    # One-time migration: if the per-user file doesn't exist but the legacy file does,
+    # seed from legacy (only for user 1 — the original single-user setup).
+    if not os.path.exists(path) and user_id == 1 and os.path.exists(_LEGACY_CONFIG_FILE):
         try:
-            with open(CONFIG_FILE) as f:
+            import shutil
+            shutil.copy2(_LEGACY_CONFIG_FILE, path)
+        except OSError:
+            pass
+    if os.path.exists(path):
+        try:
+            with open(path) as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -43,47 +58,48 @@ def load_config() -> dict:
     }
 
 
-def save_config(config: dict):
-    tmp = CONFIG_FILE + ".tmp"
+def save_config(config: dict, user_id: int = 1):
+    path = _config_file(user_id)
+    tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(config, f, indent=2)
-    os.replace(tmp, CONFIG_FILE)
+    os.replace(tmp, path)
 
 
-def add_alert(role: str, cities: list, min_score: int = 60):
-    config = load_config()
+def add_alert(role: str, cities: list, min_score: int = 60, user_id: int = 1):
+    config = load_config(user_id)
     # Remove duplicate
     config["alerts"] = [
         a for a in config["alerts"] if not (a["role"] == role and a["cities"] == cities)
     ]
     config["alerts"].append({"role": role, "cities": cities, "min_score": min_score})
-    save_config(config)
+    save_config(config, user_id)
 
 
-def remove_alert(role: str, cities: list):
-    config = load_config()
+def remove_alert(role: str, cities: list, user_id: int = 1):
+    config = load_config(user_id)
     config["alerts"] = [
         a for a in config["alerts"] if not (a["role"] == role and a["cities"] == cities)
     ]
-    save_config(config)
+    save_config(config, user_id)
 
 
-def set_ntfy_topic(topic: str):
-    config = load_config()
+def set_ntfy_topic(topic: str, user_id: int = 1):
+    config = load_config(user_id)
     config["ntfy_topic"] = topic
-    save_config(config)
+    save_config(config, user_id)
 
 
-def set_resume_text(text: str):
-    config = load_config()
+def set_resume_text(text: str, user_id: int = 1):
+    config = load_config(user_id)
     config["resume_text"] = text
-    save_config(config)
+    save_config(config, user_id)
 
 
-def set_alert_email(email: str):
-    config = load_config()
+def set_alert_email(email: str, user_id: int = 1):
+    config = load_config(user_id)
     config["alert_email"] = email
-    save_config(config)
+    save_config(config, user_id)
 
 
 # ── Email sender (SendGrid SMTP or any SMTP provider) ─────────────

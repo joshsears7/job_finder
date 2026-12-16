@@ -283,12 +283,14 @@ with tab_alerts:
     from job_alerts import load_config as _al_load
     from job_fetcher import CITY_PRESETS
 
+    _al_uid = st.session_state.get("active_user_id", 1)
+
     st.markdown("<div class='section-tag'>Push Notifications (ntfy)</div>", unsafe_allow_html=True)
     st.caption(
         "ntfy is a free, open-source push notification service. No account needed — just pick a topic name."
     )
 
-    al_cfg = _al_load()
+    al_cfg = _al_load(_al_uid)
     c_ntfy1, c_ntfy2 = st.columns([3, 1])
     ntfy_topic = c_ntfy1.text_input(
         "ntfy topic (e.g. careeriq-joshuasears-jobs)",
@@ -298,7 +300,7 @@ with tab_alerts:
     )
     if c_ntfy2.button("Test Notification", key="al_ntfy_test", use_container_width=True):
         if ntfy_topic.strip():
-            set_ntfy_topic(ntfy_topic.strip())
+            set_ntfy_topic(ntfy_topic.strip(), _al_uid)
             ok = test_ntfy(ntfy_topic.strip())
             if ok:
                 st.success(
@@ -311,7 +313,7 @@ with tab_alerts:
 
     if ntfy_topic.strip() != al_cfg.get("ntfy_topic", ""):
         if st.button("Save ntfy Topic", key="al_save_topic"):
-            set_ntfy_topic(ntfy_topic.strip())
+            set_ntfy_topic(ntfy_topic.strip(), _al_uid)
             st.success("Topic saved.")
 
     st.markdown(
@@ -346,7 +348,7 @@ with tab_alerts:
         st.caption("Add SENDGRID_API_KEY to your secrets to enable email alerts.")
     if _has_sg and c_email2.button("Test Email", key="al_email_test", use_container_width=True):
         if _alert_email.strip():
-            set_alert_email(_alert_email.strip())
+            set_alert_email(_alert_email.strip(), _al_uid)
             ok = test_email(_alert_email.strip())
             st.success("Test email sent — check your inbox.") if ok else st.error(
                 "Send failed — verify your SENDGRID_API_KEY and email address."
@@ -355,7 +357,7 @@ with tab_alerts:
             st.error("Enter an email address first.")
     if _has_sg and _alert_email.strip() != al_cfg.get("alert_email", ""):
         if st.button("Save Email", key="al_save_email"):
-            set_alert_email(_alert_email.strip())
+            set_alert_email(_alert_email.strip(), _al_uid)
             st.success("Email saved.")
 
     st.markdown("---")
@@ -377,7 +379,7 @@ with tab_alerts:
         al_min = st.slider("Min fit score to notify", 40, 95, 65, key="al_new_min")
         if st.button("Add Alert", type="primary", key="al_add_btn"):
             if al_role.strip() and al_cities:
-                add_alert(al_role.strip(), al_cities, al_min)
+                add_alert(al_role.strip(), al_cities, al_min, _al_uid)
                 st.success(
                     f"Alert added: '{al_role.strip()}' in {len(al_cities)} cities (score ≥ {al_min}%)"
                 )
@@ -413,7 +415,7 @@ with tab_alerts:
                 if st.button(
                     "🗑 Remove", key=f"al_del_{i}_{role_str[:15]}", use_container_width=True
                 ):
-                    remove_alert(role_str, cities)
+                    remove_alert(role_str, cities, _al_uid)
                     st.rerun()
 
     last_run = al_cfg.get("last_run")

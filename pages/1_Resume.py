@@ -37,6 +37,13 @@ if not profile:
         unsafe_allow_html=True,
     )
 
+    if st.session_state.get("is_demo_user"):
+        st.info(
+            "You're on the shared demo account — resume uploads are disabled to protect visitor privacy. "
+            "**Create a free account** to upload your own resume and use all features."
+        )
+        st.stop()
+
     uploaded = st.file_uploader(
         "Upload your resume (PDF or DOCX)", type=["pdf", "docx"], label_visibility="visible"
     )

@@ -22,7 +22,7 @@ def init_db():
         """
         CREATE TABLE IF NOT EXISTS applications (
             id             INTEGER PRIMARY KEY AUTOINCREMENT,
-            job_id         TEXT UNIQUE,
+            job_id         TEXT,
             title          TEXT,
             company        TEXT,
             location       TEXT,
@@ -36,12 +36,14 @@ def init_db():
             salary_min     REAL,
             salary_max     REAL,
             resume_version TEXT,
-            user_id        INTEGER DEFAULT 1
+            user_id        INTEGER DEFAULT 1,
+            UNIQUE (job_id, user_id)
         )
     """,
     )
     db.add_column_if_missing(conn, "applications", "resume_version", "TEXT")
     db.add_column_if_missing(conn, "applications", "user_id", "INTEGER DEFAULT 1")
+    _migrate_per_user_unique(conn)
     db.create_table(
         conn,
         """
@@ -77,14 +79,80 @@ def init_db():
     conn.close()
 
 
-def save_job(job, score=0, resume_version=None):
+_APP_COLS = (
+    "id, job_id, title, company, location, url, score, source, status, date_saved, "
+    "date_applied, notes, salary_min, salary_max, resume_version, user_id"
+)
+
+
+def _migrate_per_user_unique(conn):
+    # Original schema had job_id UNIQUE globally, so a job saved by one user could never be
+    # saved by another (INSERT OR IGNORE silently dropped it). Rebuild once with
+    # UNIQUE(job_id, user_id); ids are preserved so followup_schedule.app_id stays valid.
+    if db.IS_POSTGRES:
+        conn.execute("ALTER TABLE applications DROP CONSTRAINT IF EXISTS applications_job_id_key")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS applications_job_user_uq ON applications (job_id, user_id)"
+        )
+        return
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='applications'"
+    ).fetchone()
+    if not row or "UNIQUE (job_id, user_id)" in row[0]:
+        return
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='applications'"
+        ).fetchone()
+        if "UNIQUE (job_id, user_id)" in row[0]:
+            conn.rollback()
+            return
+        conn.execute("""
+            CREATE TABLE applications_new (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id         TEXT,
+                title          TEXT,
+                company        TEXT,
+                location       TEXT,
+                url            TEXT,
+                score          INTEGER DEFAULT 0,
+                source         TEXT,
+                status         TEXT DEFAULT 'saved',
+                date_saved     TEXT,
+                date_applied   TEXT,
+                notes          TEXT,
+                salary_min     REAL,
+                salary_max     REAL,
+                resume_version TEXT,
+                user_id        INTEGER DEFAULT 1,
+                UNIQUE (job_id, user_id)
+            )
+        """)
+        conn.execute(
+            f"INSERT INTO applications_new ({_APP_COLS}) SELECT {_APP_COLS} FROM applications"
+        )
+        before = conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
+        after = conn.execute("SELECT COUNT(*) FROM applications_new").fetchone()[0]
+        if before != after:
+            raise RuntimeError(f"applications migration row mismatch {before} != {after}")
+        conn.execute("DROP TABLE applications")
+        conn.execute("ALTER TABLE applications_new RENAME TO applications")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def save_job(job, score=0, resume_version=None, user_id: int = 1):
     with _db_lock:
         conn = _connect()
         cur = conn.execute(
             f"""
             INSERT OR IGNORE INTO applications
-                (job_id, title, company, location, url, score, source, status, date_saved, salary_min, salary_max, resume_version)
-            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},'saved',{db.P},{db.P},{db.P},{db.P})
+                (job_id, title, company, location, url, score, source, status, date_saved, salary_min, salary_max, resume_version, user_id)
+            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},'saved',{db.P},{db.P},{db.P},{db.P},{db.P})
         """,
             (
                 job["id"],
@@ -98,6 +166,7 @@ def save_job(job, score=0, resume_version=None):
                 job.get("salary_min"),
                 job.get("salary_max"),
                 resume_version,
+                user_id,
             ),
         )
         inserted = cur.rowcount > 0
@@ -154,25 +223,29 @@ def get_all(user_id: int = 1):
     return [dict(r) for r in rows]
 
 
-def update_status(app_id, status, notes=None):
+def update_status(app_id, status, notes=None, user_id: int = 1):
     with _db_lock:
         conn = _connect()
         if notes is not None:
             conn.execute(
-                f"UPDATE applications SET status={db.P}, notes={db.P} WHERE id={db.P}",
-                (status, notes, app_id),
+                f"UPDATE applications SET status={db.P}, notes={db.P} WHERE id={db.P} AND user_id={db.P}",
+                (status, notes, app_id, user_id),
             )
         else:
-            conn.execute(f"UPDATE applications SET status={db.P} WHERE id={db.P}", (status, app_id))
+            conn.execute(
+                f"UPDATE applications SET status={db.P} WHERE id={db.P} AND user_id={db.P}",
+                (status, app_id, user_id),
+            )
         if status == "applied":
             existing_date = conn.execute(
-                f"SELECT date_applied FROM applications WHERE id={db.P}", (app_id,)
+                f"SELECT date_applied FROM applications WHERE id={db.P} AND user_id={db.P}",
+                (app_id, user_id),
             ).fetchone()
-            date_applied = dict(existing_date).get("date_applied") if existing_date else None
-            if not date_applied:
+            if existing_date is not None and not dict(existing_date).get("date_applied"):
                 today = datetime.now().isoformat()[:10]
                 conn.execute(
-                    f"UPDATE applications SET date_applied={db.P} WHERE id={db.P}", (today, app_id)
+                    f"UPDATE applications SET date_applied={db.P} WHERE id={db.P} AND user_id={db.P}",
+                    (today, app_id, user_id),
                 )
                 from datetime import date, timedelta
 
@@ -183,24 +256,28 @@ def update_status(app_id, status, notes=None):
                 ).fetchone()
                 if not existing_fu:
                     conn.execute(
-                        f"INSERT INTO followup_schedule (app_id, due_date, status, created_at) VALUES ({db.P},{db.P},{db.P},{db.P})",
-                        (app_id, due, "pending", datetime.now().isoformat()),
+                        f"INSERT INTO followup_schedule (app_id, user_id, due_date, status, created_at) VALUES ({db.P},{db.P},{db.P},{db.P},{db.P})",
+                        (app_id, user_id, due, "pending", datetime.now().isoformat()),
                     )
         conn.commit()
         conn.close()
 
 
-def delete_app(app_id):
+def delete_app(app_id, user_id: int = 1):
     with _db_lock:
         conn = _connect()
-        conn.execute(f"DELETE FROM applications WHERE id={db.P}", (app_id,))
+        conn.execute(
+            f"DELETE FROM applications WHERE id={db.P} AND user_id={db.P}", (app_id, user_id)
+        )
         conn.commit()
         conn.close()
 
 
-def is_saved(job_id):
+def is_saved(job_id, user_id: int = 1):
     conn = _connect()
-    result = conn.execute(f"SELECT id FROM applications WHERE job_id={db.P}", (job_id,)).fetchone()
+    result = conn.execute(
+        f"SELECT id FROM applications WHERE job_id={db.P} AND user_id={db.P}", (job_id, user_id)
+    ).fetchone()
     conn.close()
     return result is not None
 

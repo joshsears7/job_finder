@@ -84,6 +84,7 @@ def _auth_gate():
                     st.session_state["auth_user_id"] = uid
                     st.session_state["auth_user_name"] = res["name"]
                     st.session_state["active_user_id"] = uid
+                    st.session_state["is_demo_user"] = True
                     st.rerun()
 
         st.markdown(
@@ -940,9 +941,9 @@ def _dashboard_impl():
 
         st.markdown(
             "<div style='text-align:center;color:#334155;font-size:11.5px;margin-top:10px'>"
-            "🔒 Your resume never leaves the server &nbsp;·&nbsp; "
+            "🤖 AI features send resume data to Anthropic's API &nbsp;·&nbsp; "
             "📡 Live jobs from Adzuna, Jobicy, Remotive, The Muse &nbsp;·&nbsp; "
-            "🤖 Prompt caching enabled for 90%+ cost reduction"
+            "⚡ Prompt caching enabled for 90%+ cost reduction"
             "</div>",
             unsafe_allow_html=True,
         )
@@ -1258,7 +1259,7 @@ def _dashboard_impl():
                 )
                 da, db, _ = st.columns([1.3, 1.5, 4])
                 with da:
-                    if tracker.is_saved(j["id"]):
+                    if tracker.is_saved(j["id"], st.session_state.get("active_user_id", 1)):
                         st.button(
                             "✅ Saved",
                             key=f"dsv_{j['id']}",
@@ -1267,7 +1268,9 @@ def _dashboard_impl():
                         )
                     else:
                         if st.button("Save", key=f"dsv_{j['id']}", use_container_width=True):
-                            tracker.save_job(j, s)
+                            tracker.save_job(
+                                j, s, user_id=st.session_state.get("active_user_id", 1)
+                            )
                             st.rerun()
                 with db:
                     _jurl = str(j.get("url", "")).strip()

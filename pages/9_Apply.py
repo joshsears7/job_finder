@@ -427,7 +427,9 @@ if pkg_ats:
             _current_status = next((a["status"] for a in all_saved if a["id"] == _real_id), None)
             if _current_status in (None, "saved"):
                 if st.button("Mark as Applied", key="mark_applied"):
-                    tracker.update_status(_real_id, "applied")
+                    tracker.update_status(
+                        _real_id, "applied", user_id=st.session_state.get("active_user_id", 1)
+                    )
                     st.success(
                         "Marked as applied. Follow-up reminder scheduled for 7 days from now."
                     )
@@ -437,7 +439,11 @@ if pkg_ats:
     elif _app_id_str and _app_id_str != "manual":
         # Job came from a live search — save it first, then mark applied
         if st.button("Save & Mark as Applied", key="save_mark_applied"):
-            tracker.save_job(pkg_job, score=pkg_ats.get("score", 0) if pkg_ats else 0)
+            tracker.save_job(
+                pkg_job,
+                score=pkg_ats.get("score", 0) if pkg_ats else 0,
+                user_id=st.session_state.get("active_user_id", 1),
+            )
             _saved_app = next(
                 (
                     a
@@ -447,7 +453,9 @@ if pkg_ats:
                 None,
             )
             if _saved_app:
-                tracker.update_status(_saved_app["id"], "applied")
+                tracker.update_status(
+                    _saved_app["id"], "applied", user_id=st.session_state.get("active_user_id", 1)
+                )
             st.success(
                 "Saved and marked as applied. Follow-up reminder scheduled for 7 days from now."
             )

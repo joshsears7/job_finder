@@ -198,3 +198,59 @@ class TestContacts:
         c_id = tr.get_contacts()[0]["id"]
         tr.delete_contact(c_id)
         assert tr.get_contacts() == []
+
+
+# ── multi-user isolation ──────────────────────────────────────────────────────
+
+
+class TestMultiUser:
+    def test_two_users_can_save_same_job(self, tmp_db):
+        import tracker as tr
+
+        assert tr.save_job(SAMPLE_JOB, score=70, user_id=1) is True
+        assert tr.save_job(SAMPLE_JOB, score=70, user_id=2) is True
+        assert tr.is_saved(SAMPLE_JOB["id"], 2) is True
+        assert len(tr.get_all(1)) == 1
+        assert len(tr.get_all(2)) == 1
+
+    def test_user_cannot_modify_or_delete_other_users_app(self, tmp_db):
+        import tracker as tr
+
+        tr.save_job(SAMPLE_JOB, score=70, user_id=1)
+        app_id = tr.get_all(1)[0]["id"]
+        tr.update_status(app_id, "rejected", user_id=2)
+        tr.delete_app(app_id, user_id=2)
+        apps = tr.get_all(1)
+        assert len(apps) == 1 and apps[0]["status"] == "saved"
+        assert tr.get_all_followups(2) == []
+
+    def test_followup_belongs_to_owner(self, tmp_db):
+        import tracker as tr
+
+        tr.save_job(SAMPLE_JOB, score=70, user_id=2)
+        tr.update_status(tr.get_all(2)[0]["id"], "applied", user_id=2)
+        assert len(tr.get_all_followups(2)) == 1
+        assert tr.get_all_followups(1) == []
+
+    def test_legacy_global_unique_schema_is_migrated(self, tmp_path, monkeypatch):
+        import sqlite3
+
+        import tracker as tr
+
+        db_path = tmp_path / "legacy.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "CREATE TABLE applications (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT UNIQUE,"
+            " title TEXT, company TEXT, location TEXT, url TEXT, score INTEGER DEFAULT 0,"
+            " source TEXT, status TEXT DEFAULT 'saved', date_saved TEXT, date_applied TEXT,"
+            " notes TEXT, salary_min REAL, salary_max REAL, resume_version TEXT)"
+        )
+        conn.execute("ALTER TABLE applications ADD COLUMN user_id INTEGER DEFAULT 1")
+        conn.execute("INSERT INTO applications (id, job_id, title) VALUES (42, 'j1', 'Old')")
+        conn.commit()
+        conn.close()
+        monkeypatch.setattr(tr, "_SQLITE_PATH", db_path)
+        tr.init_db()
+        tr.init_db()
+        assert tr.get_all(1)[0]["id"] == 42
+        assert tr.save_job({**SAMPLE_JOB, "id": "j1"}, score=50, user_id=2) is True

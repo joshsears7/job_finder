@@ -49,3 +49,4 @@ env/
 .streamlit/secrets.toml
 chroma_db/
 *.pickle
+scanner_state.json

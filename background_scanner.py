@@ -13,8 +13,10 @@ Logs each run to scanner_runs table in SQLite.
 """
 
 import argparse
+import json
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -29,6 +31,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 from dotenv import load_dotenv
 
 load_dotenv()
+os.environ.setdefault("TQDM_DISABLE", "1")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 
 _IS_CLOUD = bool(
     os.getenv("SPACE_ID")  # HuggingFace Spaces
@@ -48,6 +53,48 @@ else:
         format="%(asctime)s [SCANNER] %(message)s",
     )
 log = logging.getLogger("scanner")
+for _noisy in ("httpx", "huggingface_hub", "sentence_transformers", "urllib3"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
+
+_SENIOR_TITLE = re.compile(
+    r"\b(senior|sr\.?|director|head of|lead|principal|staff|manager|vp|vice president|"
+    r"chief|founding|architect)\b",
+    re.I,
+)
+_DACH_TITLE = re.compile(
+    r"\((m|w|f|d)/(m|w|f|d)(/(m|w|f|d))?\)|all genders|german[- ]speaking|\bdach\b", re.I
+)
+_COUNTRY_SIGNALS = {
+    "us": ["united states", "usa", ", us", "u.s."],
+    "uk": ["united kingdom", "london", "manchester", "edinburgh", " uk", "uk "],
+    "ireland": ["ireland", "dublin"],
+    "netherlands": ["netherlands", "amsterdam", "rotterdam"],
+    "germany": ["germany", "deutschland", "berlin", "munich", "hamburg", "frankfurt"],
+    "france": ["france", "paris"],
+    "canada": ["canada", "toronto", "vancouver"],
+    "spain": ["spain", "barcelona", "madrid"],
+    "italy": ["italy", "milan"],
+    "switzerland": ["switzerland", "zurich"],
+    "sweden": ["sweden", "stockholm"],
+    "poland": ["poland", "warsaw"],
+    "portugal": ["portugal", "lisbon"],
+    "india": ["india", "bangalore", "bengaluru"],
+    "singapore": ["singapore", "apac", "asia"],
+    "australia": ["australia", "sydney", "melbourne"],
+    "israel": ["israel", "tel aviv"],
+    "latam": ["latam", "brazil", "mexico", "argentina", "colombia"],
+}
+
+
+def _network_up() -> bool:
+    # Scans that start in DarkWake/sleep get no network and used to run 26h+ returning 0 jobs.
+    import socket
+
+    try:
+        socket.create_connection(("1.1.1.1", 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
 
 
 def _handle_stop(signum, frame):
@@ -328,9 +375,32 @@ def run_scan(user_id: int = 1) -> dict:
         )
     )
 
+    entry_level = str(profile.get("job_type", "")).lower() in (
+        "internship",
+        "entry",
+        "entry-level",
+        "new grad",
+    )
+    wants_dach = any(c in target_countries for c in ("germany", "austria", "switzerland"))
+    excluded_signals = [
+        sig
+        for country, sigs in _COUNTRY_SIGNALS.items()
+        if target_countries and country not in target_countries
+        for sig in sigs
+    ]
+
+    def _title_ok(job: dict) -> bool:
+        title = job.get("title") or ""
+        if entry_level and _SENIOR_TITLE.search(title):
+            return False
+        return wants_dach or not _DACH_TITLE.search(title)
+
     def _location_ok(job: dict) -> bool:
         """Return False if this job is clearly in the wrong geography."""
         loc = (job.get("location") or "").lower()
+        padded = f" {loc} "
+        if any(sig in padded for sig in excluded_signals):
+            return False
         # Always allow remote if user is open to it
         if open_to_remote and any(w in loc for w in ["remote", "worldwide", "anywhere"]):
             return True
@@ -394,7 +464,7 @@ def run_scan(user_id: int = 1) -> dict:
             clt_jobs = fetch_all_charlotte_design_jobs(target_roles=roles[:5])
             jobs_found += len(clt_jobs)
             for j in clt_jobs:
-                if tracker.is_saved(j["id"]):
+                if tracker.is_saved(j["id"], user_id) or not _title_ok(j):
                     continue
                 company_lower = (j.get("company") or "").lower()
                 if any(bl in company_lower for bl in blacklist):
@@ -404,7 +474,7 @@ def run_scan(user_id: int = 1) -> dict:
                 )
                 j["score"] = score
                 if score >= threshold:
-                    saved = tracker.save_job(j, score)
+                    saved = tracker.save_job(j, score, user_id=user_id)
                     if saved:
                         jobs_saved += 1
                         log.info(f"Saved [Charlotte]: {j['title']} @ {j['company']} ({score}%)")
@@ -422,7 +492,7 @@ def run_scan(user_id: int = 1) -> dict:
 
                 for j in fetched:
                     # Geography filter
-                    if not _location_ok(j):
+                    if not _location_ok(j) or not _title_ok(j):
                         continue
 
                     company_lower = (j.get("company") or "").lower()
@@ -430,7 +500,7 @@ def run_scan(user_id: int = 1) -> dict:
                         continue
 
                     # Skip if already saved
-                    if tracker.is_saved(j["id"]):
+                    if tracker.is_saved(j["id"], user_id):
                         continue
 
                     score = _score_job_fast(
@@ -442,7 +512,7 @@ def run_scan(user_id: int = 1) -> dict:
                     j["score"] = score
 
                     if score >= threshold:
-                        saved = tracker.save_job(j, score)
+                        saved = tracker.save_job(j, score, user_id=user_id)
                         if saved:
                             jobs_saved += 1
                             log.info(f"Saved: {j['title']} @ {j['company']} ({score}%)")
@@ -501,6 +571,24 @@ def run_scan(user_id: int = 1) -> dict:
     }
 
 
+_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scanner_state.json")
+
+
+def _last_scan_at() -> float:
+    try:
+        with open(_STATE_FILE) as f:
+            return float(json.load(f).get("last_scan_at", 0))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return 0.0
+
+
+def _mark_scanned():
+    tmp = _STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"last_scan_at": time.time()}, f)
+    os.replace(tmp, _STATE_FILE)
+
+
 def watch_loop(user_id: int = 1):
     """Run scan in a loop using the interval set in the user profile."""
     signal.signal(signal.SIGTERM, _handle_stop)
@@ -508,16 +596,24 @@ def watch_loop(user_id: int = 1):
 
     import profile_store
 
-    profile = profile_store.get_profile(user_id)
-    interval_hours = float(profile.get("scan_interval_hours", 4))
-    interval_secs = interval_hours * 3600
-    log.info(f"Watch mode: scanning every {interval_hours}h")
+    log.info("Watch mode started")
+    # Event.wait uses the monotonic clock, which stops while the Mac sleeps, so a 4h wait
+    # stretched to ~4 days. Poll wall-clock time in short ticks instead; persist the last
+    # scan time so a launchd restart doesn't trigger an immediate rescan.
     while not _stop_event.is_set():
-        try:
-            run_scan(user_id)
-        except Exception as e:
-            log.error(f"Scan failed: {e}")
-        _stop_event.wait(timeout=interval_secs)
+        interval_secs = (
+            float(profile_store.get_profile(user_id).get("scan_interval_hours", 4)) * 3600
+        )
+        if time.time() - _last_scan_at() >= interval_secs:
+            if not _network_up():
+                log.info("Network unreachable — deferring scan")
+            else:
+                try:
+                    run_scan(user_id)
+                    _mark_scanned()
+                except Exception as e:
+                    log.exception(f"Scan failed: {e}")
+        _stop_event.wait(timeout=300)
     log.info("Scanner stopped cleanly")
 
 

@@ -19,7 +19,8 @@ tab_pipeline, tab_followup, tab_crm = st.tabs(["Pipeline", "Follow-Ups", "Networ
 
 # ── Pipeline ──────────────────────────────────────────────────────
 with tab_pipeline:
-    apps = tracker.get_all(st.session_state.get("active_user_id", 1))
+    _uid = st.session_state.get("active_user_id", 1)
+    apps = tracker.get_all(_uid)
 
     if not apps:
         st.markdown(
@@ -123,7 +124,7 @@ with tab_pipeline:
                         label_visibility="collapsed",
                     )
                     if new_status != status:
-                        tracker.update_status(app["id"], new_status)
+                        tracker.update_status(app["id"], new_status, user_id=_uid)
                         st.rerun()
 
                 with act_cols[1]:
@@ -136,7 +137,7 @@ with tab_pipeline:
                         label_visibility="collapsed",
                     )
                     if new_notes != notes_val:
-                        tracker.update_status(app["id"], status, new_notes)
+                        tracker.update_status(app["id"], status, new_notes, user_id=_uid)
 
                 with act_cols[2]:
                     _jurl = str(app.get("url", "")).strip()
@@ -145,7 +146,7 @@ with tab_pipeline:
 
                 with act_cols[3]:
                     if st.button("🗑", key=f"del_{app['id']}", help="Delete application"):
-                        tracker.delete_app(app["id"])
+                        tracker.delete_app(app["id"], user_id=_uid)
                         st.rerun()
 
 # ── Follow-Ups ────────────────────────────────────────────────────
@@ -224,13 +225,16 @@ with tab_followup:
                 ):
                     with st.spinner("Writing follow-up…"):
                         from claude_ai import generate_followup_claude
+
                         _profile = st.session_state.get("resume", {})
                         _name = _profile.get("name", "") if _profile else ""
                         _resume_text = _profile.get("raw_text", "") if _profile else ""
                         _generated = generate_followup_claude(
                             title=fu["title"],
                             company=fu["company"],
-                            date_applied=fu.get("date_applied", "")[:10] if fu.get("date_applied") else "",
+                            date_applied=fu.get("date_applied", "")[:10]
+                            if fu.get("date_applied")
+                            else "",
                             candidate_name=_name,
                             resume_text=_resume_text,
                         )

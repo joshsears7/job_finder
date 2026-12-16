@@ -69,8 +69,11 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 92 passing tests (non-slow suite)
+- 144 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
+- Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
+  (each test gets a fresh schema; tests must close every connection they open)
+- Browser walk-through of the account lifecycle (slow, isolated copy): `pytest tests/test_e2e_accounts.py`
 
 ## Key files
 - `.env` — API keys (ANTHROPIC_API_KEY, FRED_KEY, GITHUB_TOKEN, etc.)
@@ -102,4 +105,12 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
   Pages pass `st.session_state.get("active_user_id", 1)` explicitly. Never rely on the `user_id=1`
   default from a page. `tests/test_user_isolation.py` must cover any new store.
 - Sign Out clears all of `st.session_state`. Don't add per-user state that outlives it.
-- The scanner (`--watch`) scans every non-demo user with target roles; macOS popups only go to `--user-id`
+- The scanner (`--watch`) scans every non-demo, non-guest user with target roles; macOS popups only go to `--user-id`
+- `user_id` is keyword-only and required on every per-user function (`f(..., *, user_id)`); never add a default.
+- Guest mode ("Try it free", guest.py): each visitor is a real, isolated user on `@guest.careeriq.invalid`,
+  seeded with sample data, purged after 24h unless converted. A new per-user store MUST be added to
+  `guest._STORES`/`purge_user_data`; `tests/test_guest.py` fails if any table with `user_id` keeps rows.
+- Chroma (`vector_store.py`) is single-process: each process role uses its own dir via `CAREERIQ_CHROMA_DIR`
+  (app `chroma_db/`, scanner `chroma_db_scanner/`, tests a temp dir). Never point two processes at one dir.
+- No `except Exception: pass`: log it (`logging.getLogger(__name__).warning(..., exc_info=True)`) or catch the
+  specific expected exception.

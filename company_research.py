@@ -222,11 +222,14 @@ def _pinned_get(url: str):
         resp = pool.request(
             "GET",
             path,
-            headers={**_HEADERS, "Host": host_header},
+            # identity + raw read: a capped read of decoded gzip can still inflate a tiny
+            # compressed body far past the cap while decompressing.
+            headers={**_HEADERS, "Host": host_header, "Accept-Encoding": "identity"},
             redirect=False,
             preload_content=False,
         )
-        body = resp.read(2_000_000, decode_content=True)
+        encoding = (resp.headers.get("Content-Encoding") or "identity").strip().lower()
+        body = resp.read(2_000_000, decode_content=False) if encoding == "identity" else b""
         resp.release_conn()
         return _FetchResult(resp.status, dict(resp.headers), body)
     finally:

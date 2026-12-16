@@ -84,7 +84,9 @@ _PER_SOURCE_WINDOW_MIN = 15
 _PER_EMAIL_FAILURES = 50
 _PER_EMAIL_WINDOW_MIN = 60
 _REG_PER_SOURCE_PER_DAY = int(os.getenv("REGISTRATIONS_PER_SOURCE_PER_DAY", "3"))
-_REG_GLOBAL_PER_HOUR = int(os.getenv("REGISTRATIONS_PER_HOUR", "30"))
+# Flood backstop only: spend is already capped by the global AI bucket, so a low global cap
+# would mostly let an attacker block real sign-ups.
+_REG_GLOBAL_PER_HOUR = int(os.getenv("REGISTRATIONS_PER_HOUR", "500"))
 _throttle_lock = threading.Lock()
 
 

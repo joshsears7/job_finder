@@ -43,7 +43,7 @@ def init_db():
     )
     db.add_column_if_missing(conn, "applications", "resume_version", "TEXT")
     db.add_column_if_missing(conn, "applications", "user_id", "INTEGER DEFAULT 1")
-    _migrate_per_user_unique(conn)
+    _migrate_per_user_unique(conn, "applications", "job_id", _APPLICATIONS_DDL, _APPLICATIONS_COLS)
     db.create_table(
         conn,
         """
@@ -79,66 +79,79 @@ def init_db():
     conn.close()
 
 
-_APP_COLS = (
+_APPLICATIONS_DDL = """
+    CREATE TABLE {name} (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id         TEXT,
+        title          TEXT,
+        company        TEXT,
+        location       TEXT,
+        url            TEXT,
+        score          INTEGER DEFAULT 0,
+        source         TEXT,
+        status         TEXT DEFAULT 'saved',
+        date_saved     TEXT,
+        date_applied   TEXT,
+        notes          TEXT,
+        salary_min     REAL,
+        salary_max     REAL,
+        resume_version TEXT,
+        user_id        INTEGER DEFAULT 1,
+        UNIQUE (job_id, user_id)
+    )
+"""
+_APPLICATIONS_COLS = (
     "id, job_id, title, company, location, url, score, source, status, date_saved, "
     "date_applied, notes, salary_min, salary_max, resume_version, user_id"
 )
+_VAULT_DDL = """
+    CREATE TABLE {name} (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        text       TEXT,
+        score      INTEGER DEFAULT 0,
+        date_saved TEXT,
+        user_id    INTEGER DEFAULT 1,
+        UNIQUE (name, user_id)
+    )
+"""
+_VAULT_COLS = "id, name, text, score, date_saved, user_id"
 
 
-def _migrate_per_user_unique(conn):
-    # Original schema had job_id UNIQUE globally, so a job saved by one user could never be
-    # saved by another (INSERT OR IGNORE silently dropped it). Rebuild once with
-    # UNIQUE(job_id, user_id); ids are preserved so followup_schedule.app_id stays valid.
+def _migrate_per_user_unique(conn, table: str, key: str, ddl: str, cols: str):
+    # Early schemas made job_id / vault name globally UNIQUE, so one user's row blocked every
+    # other user from saving the same key. Rebuild once with UNIQUE(key, user_id); ids are
+    # preserved so foreign references (followup_schedule.app_id) stay valid.
+    marker = f"UNIQUE ({key}, user_id)"
     if db.IS_POSTGRES:
-        conn.execute("ALTER TABLE applications DROP CONSTRAINT IF EXISTS applications_job_id_key")
+        conn.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {table}_{key}_key")
         conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS applications_job_user_uq ON applications (job_id, user_id)"
+            f"CREATE UNIQUE INDEX IF NOT EXISTS {table}_{key}_user_uq ON {table} ({key}, user_id)"
         )
         return
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='applications'"
-    ).fetchone()
-    if not row or "UNIQUE (job_id, user_id)" in row[0]:
+
+    def _current_sql():
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        return row[0] if row else ""
+
+    if marker in _current_sql():
         return
     conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
-        row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='applications'"
-        ).fetchone()
-        if "UNIQUE (job_id, user_id)" in row[0]:
+        if marker in _current_sql():
             conn.rollback()
             return
-        conn.execute("""
-            CREATE TABLE applications_new (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                job_id         TEXT,
-                title          TEXT,
-                company        TEXT,
-                location       TEXT,
-                url            TEXT,
-                score          INTEGER DEFAULT 0,
-                source         TEXT,
-                status         TEXT DEFAULT 'saved',
-                date_saved     TEXT,
-                date_applied   TEXT,
-                notes          TEXT,
-                salary_min     REAL,
-                salary_max     REAL,
-                resume_version TEXT,
-                user_id        INTEGER DEFAULT 1,
-                UNIQUE (job_id, user_id)
-            )
-        """)
-        conn.execute(
-            f"INSERT INTO applications_new ({_APP_COLS}) SELECT {_APP_COLS} FROM applications"
-        )
-        before = conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
-        after = conn.execute("SELECT COUNT(*) FROM applications_new").fetchone()[0]
+        conn.execute(ddl.format(name=f"{table}_new"))
+        conn.execute(f"INSERT INTO {table}_new ({cols}) SELECT {cols} FROM {table}")
+        before = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        after = conn.execute(f"SELECT COUNT(*) FROM {table}_new").fetchone()[0]
         if before != after:
-            raise RuntimeError(f"applications migration row mismatch {before} != {after}")
-        conn.execute("DROP TABLE applications")
-        conn.execute("ALTER TABLE applications_new RENAME TO applications")
+            raise RuntimeError(f"{table} migration row mismatch {before} != {after}")
+        conn.execute(f"DROP TABLE {table}")
+        conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
         conn.commit()
     except Exception:
         conn.rollback()
@@ -176,7 +189,7 @@ def save_job(job, score=0, resume_version=None, user_id: int = 1):
         try:
             import analytics as _a
 
-            _a.track("application_added", meta=job.get("title", ""))
+            _a.track("application_added", user_id=user_id, meta=job.get("title", ""))
         except Exception:
             pass
     return inserted
@@ -295,13 +308,17 @@ def _init_resume_vault():
         """
         CREATE TABLE IF NOT EXISTS resume_versions (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            name       TEXT UNIQUE NOT NULL,
+            name       TEXT NOT NULL,
             text       TEXT,
             score      INTEGER DEFAULT 0,
-            date_saved TEXT
+            date_saved TEXT,
+            user_id    INTEGER DEFAULT 1,
+            UNIQUE (name, user_id)
         )
     """,
     )
+    db.add_column_if_missing(conn, "resume_versions", "user_id", "INTEGER DEFAULT 1")
+    _migrate_per_user_unique(conn, "resume_versions", "name", _VAULT_DDL, _VAULT_COLS)
     conn.commit()
     conn.close()
     _migrate_vault_from_json()
@@ -335,30 +352,31 @@ def _migrate_vault_from_json():
         pass
 
 
-def save_vault_version(name: str, text: str, score: int, date_saved: str = None):
+def save_vault_version(name: str, text: str, score: int, date_saved: str = None, user_id: int = 1):
     """Upsert a resume version by name."""
     with _db_lock:
         conn = _connect()
         conn.execute(
             f"""
-            INSERT INTO resume_versions (name, text, score, date_saved)
-            VALUES ({db.P},{db.P},{db.P},{db.P})
-            ON CONFLICT(name) DO UPDATE SET
+            INSERT INTO resume_versions (name, text, score, date_saved, user_id)
+            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P})
+            ON CONFLICT(name, user_id) DO UPDATE SET
                 text       = excluded.text,
                 score      = excluded.score,
                 date_saved = excluded.date_saved
             """,
-            (name, text, score, date_saved or datetime.now().isoformat()[:10]),
+            (name, text, score, date_saved or datetime.now().isoformat()[:10], user_id),
         )
         conn.commit()
         conn.close()
 
 
-def get_vault() -> dict:
+def get_vault(user_id: int = 1) -> dict:
     """Return {name: {text, score, saved}} — drop-in replacement for JSON load."""
     conn = _connect()
     rows = conn.execute(
-        "SELECT name, text, score, date_saved FROM resume_versions ORDER BY id"
+        f"SELECT name, text, score, date_saved FROM resume_versions WHERE user_id={db.P} ORDER BY id",
+        (user_id,),
     ).fetchall()
     conn.close()
     return {
@@ -366,10 +384,12 @@ def get_vault() -> dict:
     }
 
 
-def delete_vault_version(name: str):
+def delete_vault_version(name: str, user_id: int = 1):
     with _db_lock:
         conn = _connect()
-        conn.execute(f"DELETE FROM resume_versions WHERE name={db.P}", (name,))
+        conn.execute(
+            f"DELETE FROM resume_versions WHERE name={db.P} AND user_id={db.P}", (name, user_id)
+        )
         conn.commit()
         conn.close()
 
@@ -399,10 +419,12 @@ def _init_contacts():
             next_action  TEXT,
             notes        TEXT,
             date_added   TEXT,
-            last_contact TEXT
+            last_contact TEXT,
+            user_id      INTEGER DEFAULT 1
         )
     """,
     )
+    db.add_column_if_missing(conn, "contacts", "user_id", "INTEGER DEFAULT 1")
     conn.commit()
     conn.close()
 
@@ -420,14 +442,15 @@ def save_contact(
     status="warm",
     next_action="",
     notes="",
+    user_id: int = 1,
 ):
     with _db_lock:
         conn = _connect()
         conn.execute(
             f"""
             INSERT INTO contacts
-                (name, company, role, how_met, email, linkedin, status, next_action, notes, date_added)
-            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P})
+                (name, company, role, how_met, email, linkedin, status, next_action, notes, date_added, user_id)
+            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P})
         """,
             (
                 name,
@@ -440,15 +463,18 @@ def save_contact(
                 next_action,
                 notes,
                 datetime.now().isoformat()[:10],
+                user_id,
             ),
         )
         conn.commit()
         conn.close()
 
 
-def get_contacts():
+def get_contacts(user_id: int = 1):
     conn = _connect()
-    rows = conn.execute("SELECT * FROM contacts ORDER BY date_added DESC").fetchall()
+    rows = conn.execute(
+        f"SELECT * FROM contacts WHERE user_id={db.P} ORDER BY date_added DESC", (user_id,)
+    ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -469,7 +495,7 @@ _CONTACT_COLS = frozenset(
 )
 
 
-def update_contact(contact_id, **kwargs):
+def update_contact(contact_id, user_id: int = 1, **kwargs):
     if not kwargs:
         return
     safe = {k: v for k, v in kwargs.items() if k in _CONTACT_COLS}
@@ -482,16 +508,19 @@ def update_contact(contact_id, **kwargs):
     with _db_lock:
         conn = _connect()
         conn.execute(
-            f"UPDATE contacts SET {fields} WHERE id={db.P}", list(safe.values()) + [contact_id]
+            f"UPDATE contacts SET {fields} WHERE id={db.P} AND user_id={db.P}",
+            list(safe.values()) + [contact_id, user_id],
         )
         conn.commit()
         conn.close()
 
 
-def delete_contact(contact_id):
+def delete_contact(contact_id, user_id: int = 1):
     with _db_lock:
         conn = _connect()
-        conn.execute(f"DELETE FROM contacts WHERE id={db.P}", (contact_id,))
+        conn.execute(
+            f"DELETE FROM contacts WHERE id={db.P} AND user_id={db.P}", (contact_id, user_id)
+        )
         conn.commit()
         conn.close()
 
@@ -535,33 +564,34 @@ def get_all_followups(user_id: int = 1) -> list:
     return [dict(r) for r in rows]
 
 
-def complete_followup(followup_id: int):
+def complete_followup(followup_id: int, user_id: int = 1):
     with _db_lock:
         conn = _connect()
         conn.execute(
-            f"UPDATE followup_schedule SET status='sent', completed_at={db.P} WHERE id={db.P}",
-            (datetime.now().isoformat(), followup_id),
+            f"UPDATE followup_schedule SET status='sent', completed_at={db.P} WHERE id={db.P} AND user_id={db.P}",
+            (datetime.now().isoformat(), followup_id, user_id),
         )
         conn.commit()
         conn.close()
 
 
-def skip_followup(followup_id: int):
+def skip_followup(followup_id: int, user_id: int = 1):
     with _db_lock:
         conn = _connect()
         conn.execute(
-            f"UPDATE followup_schedule SET status='skipped', completed_at={db.P} WHERE id={db.P}",
-            (datetime.now().isoformat(), followup_id),
+            f"UPDATE followup_schedule SET status='skipped', completed_at={db.P} WHERE id={db.P} AND user_id={db.P}",
+            (datetime.now().isoformat(), followup_id, user_id),
         )
         conn.commit()
         conn.close()
 
 
-def save_followup_draft(followup_id: int, draft: str):
+def save_followup_draft(followup_id: int, draft: str, user_id: int = 1):
     with _db_lock:
         conn = _connect()
         conn.execute(
-            f"UPDATE followup_schedule SET draft_text={db.P} WHERE id={db.P}", (draft, followup_id)
+            f"UPDATE followup_schedule SET draft_text={db.P} WHERE id={db.P} AND user_id={db.P}",
+            (draft, followup_id, user_id),
         )
         conn.commit()
         conn.close()

@@ -209,9 +209,7 @@ with tab_about:
     col_abt, col_bullets = st.tabs(["About Section", "Rewrite Bullets for LinkedIn"])
 
     with col_abt:
-        gen_about_btn = st.button(
-            "Generate About Section", type="primary", key="li_gen_about"
-        )
+        gen_about_btn = st.button("Generate About Section", type="primary", key="li_gen_about")
 
         if gen_about_btn:
             st.session_state.pop("li_about", None)
@@ -241,6 +239,7 @@ with tab_about:
                     "linkedin_about",
                     resume_text=profile.get("raw_text", ""),
                     persist=True,
+                    user_id=st.session_state.get("active_user_id", 1),
                 )
                 grade_color = {
                     "A": "#10b981",
@@ -329,9 +328,7 @@ with tab_skills:
             "<div class='section-tag' style='margin-top:16px'>Skills Already on Your Resume</div>",
             unsafe_allow_html=True,
         )
-        st.markdown(
-            " ".join(chip(s, "green") for s in profile["skills"]), unsafe_allow_html=True
-        )
+        st.markdown(" ".join(chip(s, "green") for s in profile["skills"]), unsafe_allow_html=True)
 
 # ── Messages ──────────────────────────────────────────────────────
 with tab_msgs:

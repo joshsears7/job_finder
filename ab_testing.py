@@ -36,7 +36,8 @@ def _init():
                 raw_text    TEXT NOT NULL,
                 summary     TEXT DEFAULT '',
                 created_at  TEXT NOT NULL,
-                is_active   INTEGER DEFAULT 1
+                is_active   INTEGER DEFAULT 1,
+                user_id     INTEGER DEFAULT 1
             );
 
             CREATE TABLE IF NOT EXISTS ab_applications (
@@ -48,11 +49,16 @@ def _init():
                 status         TEXT DEFAULT 'applied',
                 response_days  INTEGER,
                 notes          TEXT DEFAULT '',
-                created_at     TEXT NOT NULL
+                created_at     TEXT NOT NULL,
+                user_id        INTEGER DEFAULT 1
             );
 
             CREATE INDEX IF NOT EXISTS idx_ab_version ON ab_applications(version_id);
         """)
+        for table in ("resume_versions", "ab_applications"):
+            cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            if "user_id" not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER DEFAULT 1")
         conn.commit()
         conn.close()
 
@@ -63,13 +69,15 @@ _init()
 # ── Resume versions ───────────────────────────────────────────────
 
 
-def save_version(name: str, raw_text: str, label: str = "", summary: str = "") -> int:
+def save_version(
+    name: str, raw_text: str, label: str = "", summary: str = "", user_id: int = 1
+) -> int:
     """Save a resume version. Returns the new version id."""
     with _lock:
         conn = _connect()
         cur = conn.execute(
-            "INSERT INTO resume_versions (name, label, raw_text, summary, created_at) VALUES (?,?,?,?,?)",
-            (name, label, raw_text, summary, datetime.utcnow().isoformat()),
+            "INSERT INTO resume_versions (name, label, raw_text, summary, created_at, user_id) VALUES (?,?,?,?,?,?)",
+            (name, label, raw_text, summary, datetime.utcnow().isoformat(), user_id),
         )
         vid = cur.lastrowid
         conn.commit()
@@ -77,28 +85,33 @@ def save_version(name: str, raw_text: str, label: str = "", summary: str = "") -
     return vid
 
 
-def get_versions() -> list[dict]:
-    """Return all resume versions sorted by creation date desc."""
+def get_versions(user_id: int = 1) -> list[dict]:
+    """Return the user's resume versions sorted by creation date desc."""
     with _lock:
         conn = _connect()
-        rows = conn.execute("SELECT * FROM resume_versions ORDER BY created_at DESC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM resume_versions WHERE user_id=? ORDER BY created_at DESC", (user_id,)
+        ).fetchall()
         conn.close()
     return [dict(r) for r in rows]
 
 
-def delete_version(version_id: int) -> bool:
+def delete_version(version_id: int, user_id: int = 1) -> bool:
     with _lock:
         conn = _connect()
-        conn.execute("DELETE FROM resume_versions WHERE id=?", (version_id,))
+        conn.execute("DELETE FROM resume_versions WHERE id=? AND user_id=?", (version_id, user_id))
         conn.commit()
         conn.close()
     return True
 
 
-def update_version_label(version_id: int, label: str):
+def update_version_label(version_id: int, label: str, user_id: int = 1):
     with _lock:
         conn = _connect()
-        conn.execute("UPDATE resume_versions SET label=? WHERE id=?", (label, version_id))
+        conn.execute(
+            "UPDATE resume_versions SET label=? WHERE id=? AND user_id=?",
+            (label, version_id, user_id),
+        )
         conn.commit()
         conn.close()
 
@@ -112,6 +125,7 @@ def log_application(
     company: str,
     applied_date: str = "",
     notes: str = "",
+    user_id: int = 1,
 ) -> int:
     """Log an application against a specific resume version. Returns app id."""
     if not applied_date:
@@ -120,9 +134,17 @@ def log_application(
         conn = _connect()
         cur = conn.execute(
             """INSERT INTO ab_applications
-               (version_id, job_title, company, applied_date, notes, created_at)
-               VALUES (?,?,?,?,?,?)""",
-            (version_id, job_title, company, applied_date, notes, datetime.utcnow().isoformat()),
+               (version_id, job_title, company, applied_date, notes, created_at, user_id)
+               VALUES (?,?,?,?,?,?,?)""",
+            (
+                version_id,
+                job_title,
+                company,
+                applied_date,
+                notes,
+                datetime.utcnow().isoformat(),
+                user_id,
+            ),
         )
         aid = cur.lastrowid
         conn.commit()
@@ -131,47 +153,48 @@ def log_application(
 
 
 def update_application_status(
-    app_id: int, status: str, response_days: int = None, notes: str = None
+    app_id: int, status: str, response_days: int = None, notes: str = None, user_id: int = 1
 ):
     """Update outcome of an AB application."""
     with _lock:
         conn = _connect()
         if response_days is not None and notes is not None:
             conn.execute(
-                "UPDATE ab_applications SET status=?, response_days=?, notes=? WHERE id=?",
-                (status, response_days, notes, app_id),
+                "UPDATE ab_applications SET status=?, response_days=?, notes=? WHERE id=? AND user_id=?",
+                (status, response_days, notes, app_id, user_id),
             )
         elif response_days is not None:
             conn.execute(
-                "UPDATE ab_applications SET status=?, response_days=? WHERE id=?",
-                (status, response_days, app_id),
+                "UPDATE ab_applications SET status=?, response_days=? WHERE id=? AND user_id=?",
+                (status, response_days, app_id, user_id),
             )
         elif notes is not None:
             conn.execute(
-                "UPDATE ab_applications SET status=?, notes=? WHERE id=?",
-                (status, notes, app_id),
+                "UPDATE ab_applications SET status=?, notes=? WHERE id=? AND user_id=?",
+                (status, notes, app_id, user_id),
             )
         else:
             conn.execute(
-                "UPDATE ab_applications SET status=? WHERE id=?",
-                (status, app_id),
+                "UPDATE ab_applications SET status=? WHERE id=? AND user_id=?",
+                (status, app_id, user_id),
             )
         conn.commit()
         conn.close()
 
 
-def get_applications(version_id: int = None) -> list[dict]:
-    """Get all AB applications, optionally filtered by version."""
+def get_applications(version_id: int = None, user_id: int = 1) -> list[dict]:
+    """Get the user's AB applications, optionally filtered by version."""
     with _lock:
         conn = _connect()
         if version_id:
             rows = conn.execute(
-                "SELECT * FROM ab_applications WHERE version_id=? ORDER BY applied_date DESC",
-                (version_id,),
+                "SELECT * FROM ab_applications WHERE version_id=? AND user_id=? ORDER BY applied_date DESC",
+                (version_id, user_id),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM ab_applications ORDER BY applied_date DESC"
+                "SELECT * FROM ab_applications WHERE user_id=? ORDER BY applied_date DESC",
+                (user_id,),
             ).fetchall()
         conn.close()
     return [dict(r) for r in rows]
@@ -180,14 +203,14 @@ def get_applications(version_id: int = None) -> list[dict]:
 # ── Analytics ─────────────────────────────────────────────────────
 
 
-def compute_stats() -> list[dict]:
+def compute_stats(user_id: int = 1) -> list[dict]:
     """
     Compute per-version stats:
     applications, responses (any status != applied), interviews, offers,
     response_rate, avg_response_days.
     """
-    versions = get_versions()
-    all_apps = get_applications()
+    versions = get_versions(user_id)
+    all_apps = get_applications(user_id=user_id)
 
     results = []
     for v in versions:
@@ -229,12 +252,12 @@ def compute_stats() -> list[dict]:
     return results
 
 
-def version_comparison() -> dict:
+def version_comparison(user_id: int = 1) -> dict:
     """
     Head-to-head version comparison. Returns:
     best_response_rate, best_interview_rate, summary insights.
     """
-    stats = compute_stats()
+    stats = compute_stats(user_id)
     has_data = [s for s in stats if s["apps"] >= 3]  # min 3 apps to be meaningful
 
     if len(has_data) < 2:

@@ -97,3 +97,9 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 - `_sanitize()` in claude_ai.py for all user input before Claude API calls
 - Threading lock in tracker.py for all DB writes
 - Streamlit uses `st.navigation()` — never call `st.set_page_config()` in page files
+- **Every user-owned row/file is per-user.** Tables carry `user_id`; every read, update and delete
+  filters on it (`WHERE id=? AND user_id=?`); uniqueness is `UNIQUE(key, user_id)`, never global.
+  Pages pass `st.session_state.get("active_user_id", 1)` explicitly. Never rely on the `user_id=1`
+  default from a page. `tests/test_user_isolation.py` must cover any new store.
+- Sign Out clears all of `st.session_state`. Don't add per-user state that outlives it.
+- The scanner (`--watch`) scans every non-demo user with target roles; macOS popups only go to `--user-id`

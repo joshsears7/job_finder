@@ -4,17 +4,17 @@ job_alerts.py
 Save job alert configs and send ntfy push notifications when
 new matching jobs appear above a fit-score threshold.
 
-Cron setup (add to crontab):
-    0 8 * * 1-5 cd /Users/joshuasears/Downloads/job_finder && python job_alerts.py >> alerts.log 2>&1
+Runs per user from background_scanner.py's watch loop (com.careerriq.scanner LaunchAgent).
 
 Manual run:
-    python job_alerts.py
+    python job_alerts.py [user_id]
 """
 
 import html as _html
 import json
 import os
 import smtplib
+import sys
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -40,6 +40,7 @@ def load_config(user_id: int = 1) -> dict:
     if not os.path.exists(path) and user_id == 1 and os.path.exists(_LEGACY_CONFIG_FILE):
         try:
             import shutil
+
             shutil.copy2(_LEGACY_CONFIG_FILE, path)
         except OSError:
             pass
@@ -170,7 +171,7 @@ def test_ntfy(topic: str) -> bool:
 # ── Main runner ───────────────────────────────────────────────────
 
 
-def run_alerts() -> dict:
+def run_alerts(user_id: int = 1) -> dict:
     """
     Fetch jobs for each saved alert, score them, and push
     ntfy notifications for new jobs above threshold.
@@ -179,17 +180,21 @@ def run_alerts() -> dict:
     from job_fetcher import fetch_jobs_multicity
     from scorer import score_job
 
-    config = load_config()
+    config = load_config(user_id)
     topic = config.get("ntfy_topic", "")
-    alert_email = config.get("alert_email", "") or os.getenv("ALERT_EMAIL", "")
+    alert_email = config.get("alert_email", "")
     resume_text = config.get("resume_text", "")
+    if not resume_text:
+        import profile_store
+
+        resume_text = profile_store.get_resume_text(user_id)
     alerts = config.get("alerts", [])
     seen_ids = set(config.get("seen_ids", []))
 
     if not alerts:
         return {"sent": 0, "checked": 0, "error": "No alerts configured."}
-    if not topic:
-        return {"sent": 0, "checked": 0, "error": "No ntfy topic set."}
+    if not topic and not alert_email:
+        return {"sent": 0, "checked": 0, "error": "No ntfy topic or alert email set."}
 
     sent = 0
     checked = 0
@@ -239,7 +244,11 @@ def run_alerts() -> dict:
                             else ""
                         )
                         + f"<p>{_e(j.get('description', '')[:300])}…</p>"
-                        + (f"<p><a href='{_e(job_url, quote=True)}'>View Job →</a></p>" if job_url else "")
+                        + (
+                            f"<p><a href='{_e(job_url, quote=True)}'>View Job →</a></p>"
+                            if job_url
+                            else ""
+                        )
                     )
                     email_ok = send_email(
                         alert_email,
@@ -253,7 +262,7 @@ def run_alerts() -> dict:
     # Persist seen IDs (keep last 3000)
     config["seen_ids"] = list(seen_ids)[-3000:]
     config["last_run"] = datetime.now().isoformat()
-    save_config(config)
+    save_config(config, user_id)
 
     return {"sent": sent, "checked": checked, "error": None}
 
@@ -261,7 +270,7 @@ def run_alerts() -> dict:
 # ── Cron entrypoint ───────────────────────────────────────────────
 
 if __name__ == "__main__":
-    result = run_alerts()
+    result = run_alerts(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
     ts = datetime.now().strftime("%Y-%m-%d %H:%M")
     if result["error"]:
         print(f"[{ts}] ERROR: {result['error']}")

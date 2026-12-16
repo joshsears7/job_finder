@@ -257,17 +257,9 @@ with tab_scanner:
     st.markdown("---")
     st.markdown("<div class='section-tag'>Account</div>", unsafe_allow_html=True)
     if st.button("Sign Out", key="sign_out"):
-        for k in [
-            "auth_user_id",
-            "auth_user_name",
-            "active_user_id",
-            "resume",
-            "resume_analysis",
-            "resume_score",
-            "dashboard_jobs",
-            "dashboard_search_role",
-        ]:
-            st.session_state.pop(k, None)
+        # Clear everything: resumes, job lists, drafts and the demo flag are all per-user and
+        # must not carry over to whoever logs in next on this browser.
+        st.session_state.clear()
         st.rerun()
 
 # ── Job Alerts ─────────────────────────────────────────────────────

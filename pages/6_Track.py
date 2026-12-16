@@ -210,14 +210,14 @@ with tab_followup:
                     use_container_width=True,
                     type="primary",
                 ):
-                    tracker.save_followup_draft(fu["followup_id"], draft)
-                    tracker.complete_followup(fu["followup_id"])
+                    tracker.save_followup_draft(fu["followup_id"], draft, _uid)
+                    tracker.complete_followup(fu["followup_id"], _uid)
                     st.rerun()
             with fu_c2:
                 if st.button(
                     "⏭ Skip", key=f"fu_skip_{fu['followup_id']}", use_container_width=True
                 ):
-                    tracker.skip_followup(fu["followup_id"])
+                    tracker.skip_followup(fu["followup_id"], _uid)
                     st.rerun()
             with fu_c3:
                 if st.button(
@@ -316,13 +316,14 @@ with tab_crm:
                     status=crm_status,
                     next_action=crm_next,
                     notes=crm_notes,
+                    user_id=_uid,
                 )
                 st.success(f"Saved: {crm_name}")
                 st.rerun()
             else:
                 st.error("Name is required.")
 
-    contacts = tracker.get_contacts()
+    contacts = tracker.get_contacts(_uid)
 
     if not contacts:
         st.markdown(
@@ -405,11 +406,11 @@ with tab_crm:
                         type="primary",
                     ):
                         tracker.update_contact(
-                            c["id"], status=new_status, next_action=new_next, notes=new_notes
+                            c["id"], _uid, status=new_status, next_action=new_next, notes=new_notes
                         )
                         st.success("Updated.")
                         st.rerun()
                 with btn2:
                     if st.button("🗑 Delete", key=f"crm_del_{c['id']}", use_container_width=True):
-                        tracker.delete_contact(c["id"])
+                        tracker.delete_contact(c["id"], _uid)
                         st.rerun()

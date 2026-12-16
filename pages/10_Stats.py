@@ -22,7 +22,7 @@ tab_usage, tab_scanner, tab_pipeline, tab_ab, tab_eval = st.tabs(
 
 # ── Usage Stats ───────────────────────────────────────────────────
 with tab_usage:
-    stats = analytics.get_stats()
+    stats = analytics.get_stats(st.session_state.get("active_user_id", 1))
 
     if not stats or not any(v for v in stats.values() if v is not None):
         st.info("No activity tracked yet — use the app and check back.")
@@ -36,7 +36,7 @@ with tab_usage:
 
         st.divider()
         st.markdown("<div class='section-tag'>Recent Events</div>", unsafe_allow_html=True)
-        events = analytics.get_recent_events(50)
+        events = analytics.get_recent_events(50, st.session_state.get("active_user_id", 1))
         if events:
             import pandas as pd
 
@@ -229,7 +229,7 @@ with tab_ab:
             version_comparison,
         )
 
-        comparison = version_comparison()
+        comparison = version_comparison(st.session_state.get("active_user_id", 1))
         ab_stats = comparison["stats"]
 
         if not ab_stats:
@@ -314,7 +314,9 @@ with tab_ab:
             if st.button("Save Version", key="ab_save_ver") and ab_vname:
                 from ab_testing import save_version as _sv
 
-                _sv(ab_vname, ab_vtext, ab_vlabel)
+                _sv(
+                    ab_vname, ab_vtext, ab_vlabel, user_id=st.session_state.get("active_user_id", 1)
+                )
                 st.success(f"Version '{ab_vname}' saved.")
                 st.rerun()
 
@@ -328,7 +330,12 @@ with tab_ab:
                 ab_title = st.text_input("Job title", key="ab_log_title")
                 ab_company = st.text_input("Company", key="ab_log_co")
                 if st.button("Log Application", key="ab_log_btn") and ab_title and ab_company:
-                    log_application(ver_opts[chosen_ver], ab_title, ab_company)
+                    log_application(
+                        ver_opts[chosen_ver],
+                        ab_title,
+                        ab_company,
+                        user_id=st.session_state.get("active_user_id", 1),
+                    )
                     st.success("Logged.")
                     st.rerun()
             else:
@@ -351,8 +358,8 @@ with tab_eval:
     try:
         from eval_engine import get_eval_history, get_eval_summary
 
-        summary = get_eval_summary()
-        history = get_eval_history(limit=50)
+        summary = get_eval_summary(st.session_state.get("active_user_id", 1))
+        history = get_eval_history(limit=50, user_id=st.session_state.get("active_user_id", 1))
 
         if summary.get("total", 0) == 0:
             st.markdown(

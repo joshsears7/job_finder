@@ -269,6 +269,7 @@ if pkg_ats:
                     resume_text=profile.get("raw_text", ""),
                     job_description=pkg_job.get("description", ""),
                     persist=True,
+                    user_id=st.session_state.get("active_user_id", 1),
                 )
                 grade_c = {
                     "A": "#10b981",

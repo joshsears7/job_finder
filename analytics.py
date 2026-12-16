@@ -52,8 +52,23 @@ def _init():
 _init()
 
 
-def track(event: str, user_id: int = 1, meta: str = ""):
+def _session_user_id() -> int:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx() is None:
+            return 1
+        import streamlit as st
+
+        return int(st.session_state.get("active_user_id", 1))
+    except Exception:
+        return 1
+
+
+def track(event: str, user_id: int | None = None, meta: str = ""):
     """Fire-and-forget event tracking. Never raises."""
+    if user_id is None:
+        user_id = _session_user_id()
     try:
         with _lock:
             conn = _conn()
@@ -92,8 +107,36 @@ def _bump_daily(conn, event: str):
     )
 
 
-def get_stats() -> dict:
-    """Return all-time totals for display."""
+_EVENT_COLS = {
+    "resumes": ("resume_analyzed", "resume_uploaded"),
+    "jobs_searched": ("jobs_searched",),
+    "cover_letters": ("cover_letter_gen", "cover_letter_generated"),
+    "applications": ("application_added",),
+}
+
+
+def get_stats(user_id: int | None = None) -> dict:
+    """All-time totals. user_id=None gives anonymous platform-wide counts; otherwise one user's."""
+    if user_id is not None:
+        try:
+            conn = _conn()
+            out = {}
+            for key, events in _EVENT_COLS.items():
+                ph = ",".join([db.P] * len(events))
+                row = conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM events WHERE user_id={db.P} AND event IN ({ph})",
+                    (user_id, *events),
+                ).fetchone()
+                out[key] = dict(row).get("cnt", 0) if row else 0
+            row = conn.execute(
+                f"SELECT COUNT(DISTINCT substr(ts, 1, 10)) AS cnt FROM events WHERE user_id={db.P}",
+                (user_id,),
+            ).fetchone()
+            conn.close()
+            out["days_active"] = dict(row).get("cnt", 0) if row else 0
+            return out
+        except Exception:
+            return {}
     try:
         conn = _conn()
         totals = conn.execute("""
@@ -122,13 +165,19 @@ def get_stats() -> dict:
         return {}
 
 
-def get_recent_events(limit: int = 20) -> list:
+def get_recent_events(limit: int = 20, user_id: int | None = None) -> list:
     try:
         conn = _conn()
-        rows = conn.execute(
-            f"SELECT event, user_id, meta, ts FROM events ORDER BY id DESC LIMIT {db.P}",
-            (limit,),
-        ).fetchall()
+        if user_id is None:
+            rows = conn.execute(
+                f"SELECT event, user_id, meta, ts FROM events ORDER BY id DESC LIMIT {db.P}",
+                (limit,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"SELECT event, user_id, meta, ts FROM events WHERE user_id={db.P} ORDER BY id DESC LIMIT {db.P}",
+                (user_id, limit),
+            ).fetchall()
         conn.close()
         return [dict(r) for r in rows]
     except Exception:

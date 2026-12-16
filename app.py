@@ -1147,7 +1147,7 @@ def _dashboard_impl():
             from utils import _load_vault
 
             _vault_dash = _load_vault()
-            _vstats_dash = tracker.get_version_stats()
+            _vstats_dash = tracker.get_version_stats(st.session_state.get("active_user_id", 1))
             if len(_vault_dash) >= 2 and _vstats_dash:
                 st.markdown("---")
                 st.markdown(
@@ -1290,7 +1290,7 @@ def _dashboard_impl():
             _tasks = _todays_tasks(apps=_all_apps)
 
             # ── Job Search Health Score ───────────────────────────
-            _hs = tracker.get_health_score()
+            _hs = tracker.get_health_score(st.session_state.get("active_user_id", 1))
             if _hs["total_applied"] > 0:
                 _rr_color = (
                     "#10b981"

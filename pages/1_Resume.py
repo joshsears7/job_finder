@@ -186,7 +186,7 @@ with tab_edit:
         )
     if vault:
         with st.expander(f"Vault — {len(vault)} saved version(s)", expanded=False):
-            _vstats = tracker.get_version_stats()
+            _vstats = tracker.get_version_stats(st.session_state.get("active_user_id", 1))
             for _vn, _vd in vault.items():
                 _vs = _vstats.get(_vn, {})
                 _resp = _vs.get("response_rate", "—")
@@ -208,7 +208,7 @@ with tab_edit:
                     unsafe_allow_html=True,
                 )
                 if _row_del.button("🗑", key=f"del_vault_{_vn}", help=f"Delete '{_vn}'"):
-                    tracker.delete_vault_version(_vn)
+                    tracker.delete_vault_version(_vn, st.session_state.get("active_user_id", 1))
                     if st.session_state.get("active_resume_version") == _vn:
                         st.session_state.pop("active_resume_version", None)
                     st.rerun()

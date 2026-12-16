@@ -316,7 +316,7 @@ def _score_job_fast(
     return max(0, min(100, score))
 
 
-def run_scan(user_id: int = 1) -> dict:
+def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
     """
     Run one full scan cycle for the given user.
     Returns summary dict: {jobs_found, jobs_saved, jobs_notified, duration}
@@ -527,7 +527,7 @@ def run_scan(user_id: int = 1) -> dict:
     duration = round(time.time() - start, 1)
 
     # Send macOS notification
-    if top_jobs and notify_fresh:
+    if desktop_notify and top_jobs and notify_fresh:
         best = sorted(top_jobs, key=lambda x: -x.get("score", 0))[:3]
         if len(best) == 1:
             j = best[0]
@@ -542,7 +542,7 @@ def run_scan(user_id: int = 1) -> dict:
                 f"{len(best)} high-fit jobs found",
                 subtitle=", ".join(j["company"] for j in best[:3]),
             )
-    elif jobs_saved > 0:
+    elif desktop_notify and jobs_saved > 0:
         send_notification(
             "CareerIQ",
             f"{jobs_saved} new job(s) saved to your queue",
@@ -574,45 +574,83 @@ def run_scan(user_id: int = 1) -> dict:
 _STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scanner_state.json")
 
 
-def _last_scan_at() -> float:
+def _load_state() -> dict:
     try:
         with open(_STATE_FILE) as f:
-            return float(json.load(f).get("last_scan_at", 0))
+            data = json.load(f)
     except (OSError, ValueError, json.JSONDecodeError):
-        return 0.0
+        return {}
+    if "last_scan_at" in data:  # pre-multi-user format belonged to user 1
+        data = {"1": data["last_scan_at"]}
+    return data
 
 
-def _mark_scanned():
+def _mark_scanned(user_id: int):
+    state = _load_state()
+    state[str(user_id)] = time.time()
     tmp = _STATE_FILE + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"last_scan_at": time.time()}, f)
+        json.dump(state, f)
     os.replace(tmp, _STATE_FILE)
 
 
-def watch_loop(user_id: int = 1):
-    """Run scan in a loop using the interval set in the user profile."""
+def _scannable_users() -> list[int]:
+    import auth
+    import profile_store
+
+    demo = auth.ensure_demo_user().get("user_id")
+    users = []
+    for uid, _name in profile_store.get_all_profiles():
+        if uid == demo:
+            continue
+        if profile_store.get_profile(uid).get("target_roles"):
+            users.append(uid)
+    return users
+
+
+def _run_user_alerts(user_id: int):
+    import job_alerts
+
+    cfg = job_alerts.load_config(user_id)
+    if not cfg.get("alerts") or not (cfg.get("ntfy_topic") or cfg.get("alert_email")):
+        return
+    res = job_alerts.run_alerts(user_id)
+    log.info(f"Alerts user_id={user_id}: checked={res.get('checked')} sent={res.get('sent')}")
+
+
+def watch_loop(owner_id: int = 1):
+    """Scan every user with target roles on their own interval. Desktop popups go to owner_id."""
     signal.signal(signal.SIGTERM, _handle_stop)
     signal.signal(signal.SIGINT, _handle_stop)
 
     import profile_store
 
-    log.info("Watch mode started")
+    log.info(f"Watch mode started (desktop notifications -> user_id={owner_id})")
     # Event.wait uses the monotonic clock, which stops while the Mac sleeps, so a 4h wait
-    # stretched to ~4 days. Poll wall-clock time in short ticks instead; persist the last
-    # scan time so a launchd restart doesn't trigger an immediate rescan.
+    # stretched to ~4 days. Poll wall-clock time in short ticks instead; persist last scan
+    # times per user so a launchd restart doesn't trigger immediate rescans.
     while not _stop_event.is_set():
-        interval_secs = (
-            float(profile_store.get_profile(user_id).get("scan_interval_hours", 4)) * 3600
-        )
-        if time.time() - _last_scan_at() >= interval_secs:
+        try:
+            users = _scannable_users()
+        except Exception as e:
+            log.exception(f"Could not list users: {e}")
+            users = [owner_id]
+        state = _load_state()
+        for uid in users:
+            if _stop_event.is_set():
+                break
+            interval = float(profile_store.get_profile(uid).get("scan_interval_hours", 4)) * 3600
+            if time.time() - float(state.get(str(uid), 0)) < interval:
+                continue
             if not _network_up():
-                log.info("Network unreachable — deferring scan")
-            else:
-                try:
-                    run_scan(user_id)
-                    _mark_scanned()
-                except Exception as e:
-                    log.exception(f"Scan failed: {e}")
+                log.info("Network unreachable — deferring scans")
+                break
+            try:
+                run_scan(uid, desktop_notify=(uid == owner_id))
+                _run_user_alerts(uid)
+                _mark_scanned(uid)
+            except Exception as e:
+                log.exception(f"Scan failed for user_id={uid}: {e}")
         _stop_event.wait(timeout=300)
     log.info("Scanner stopped cleanly")
 
@@ -620,7 +658,12 @@ def watch_loop(user_id: int = 1):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CareerIQ background scanner")
     parser.add_argument("--watch", action="store_true", help="Loop continuously")
-    parser.add_argument("--user-id", type=int, default=1, help="User ID to scan for")
+    parser.add_argument(
+        "--user-id",
+        type=int,
+        default=1,
+        help="Single-scan mode: user to scan. Watch mode: user who gets macOS popups (all users are scanned)",
+    )
     args = parser.parse_args()
 
     if args.watch:

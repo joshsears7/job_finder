@@ -1008,7 +1008,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 st.caption("Paste a job description to unlock AI company intelligence.")
 
         # ── Referral Radar ──────────────────────────────────────
-        _all_contacts = tracker.get_contacts()
+        _all_contacts = tracker.get_contacts(st.session_state.get("active_user_id", 1))
         _co_lower = j["company"].lower().strip()
         _matches = [c for c in _all_contacts if c.get("company", "").lower().strip() == _co_lower]
         if _matches:

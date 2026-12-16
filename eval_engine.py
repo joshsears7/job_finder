@@ -32,7 +32,8 @@ _DDL = """
         overall      INTEGER,
         flags        TEXT DEFAULT '[]',
         input_hash   TEXT,
-        created_at   TEXT NOT NULL
+        created_at   TEXT NOT NULL,
+        user_id      INTEGER DEFAULT 1
     )
 """
 
@@ -46,6 +47,8 @@ def _init():
         conn = _connect()
         ddl = _db._pg_schema(_DDL) if _db.IS_POSTGRES else _DDL
         conn.execute(ddl)
+        conn.commit()
+        _db.add_column_if_missing(conn, "eval_results", "user_id", "INTEGER DEFAULT 1")
         conn.commit()
         conn.close()
 
@@ -263,6 +266,7 @@ def evaluate(
     job_description: str = "",
     model: str = "haiku",
     persist: bool = True,
+    user_id: int = 1,
 ) -> dict:
     """
     Evaluate a generated output across 5 dimensions.
@@ -334,12 +338,12 @@ def evaluate(
     }
 
     if persist:
-        _persist(result)
+        _persist(result, user_id)
 
     return result
 
 
-def _persist(result: dict):
+def _persist(result: dict, user_id: int = 1):
     import json
 
     with _lock:
@@ -348,8 +352,8 @@ def _persist(result: dict):
             conn.execute(
                 """INSERT INTO eval_results
                    (output_type, model, relevance, grounding, specificity, tone,
-                    keyword_cov, overall, flags, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    keyword_cov, overall, flags, created_at, user_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     result["output_type"],
                     result["model"],
@@ -361,6 +365,7 @@ def _persist(result: dict):
                     result["overall"],
                     json.dumps(result["flags"]),
                     datetime.utcnow().isoformat(),
+                    user_id,
                 ),
             )
             conn.commit()
@@ -372,14 +377,15 @@ def _persist(result: dict):
 # ── Aggregate stats ────────────────────────────────────────────────
 
 
-def get_eval_history(limit: int = 50) -> list[dict]:
-    """Return recent eval results."""
+def get_eval_history(limit: int = 50, user_id: int = 1) -> list[dict]:
+    """Return the user's recent eval results."""
     import json
 
     with _lock:
         conn = _connect()
         rows = conn.execute(
-            "SELECT * FROM eval_results ORDER BY created_at DESC LIMIT ?", (limit,)
+            "SELECT * FROM eval_results WHERE user_id=? ORDER BY created_at DESC LIMIT ?",
+            (user_id, limit),
         ).fetchall()
         conn.close()
     results = []
@@ -393,11 +399,17 @@ def get_eval_history(limit: int = 50) -> list[dict]:
     return results
 
 
-def get_eval_summary() -> dict:
-    """Aggregate stats across all eval results."""
+def get_eval_summary(user_id: int | None = None) -> dict:
+    """Aggregate eval stats — platform-wide when user_id is None, else one user's."""
     with _lock:
         conn = _connect()
-        rows = conn.execute("SELECT * FROM eval_results ORDER BY id DESC LIMIT 5000").fetchall()
+        if user_id is None:
+            rows = conn.execute("SELECT * FROM eval_results ORDER BY id DESC LIMIT 5000").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM eval_results WHERE user_id=? ORDER BY id DESC LIMIT 5000",
+                (user_id,),
+            ).fetchall()
         conn.close()
 
     if not rows:

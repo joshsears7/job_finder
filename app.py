@@ -228,8 +228,8 @@ def _try_autoload_resume():
         _uid = st.session_state.get("active_user_id", 1)
         # Always load the user profile into session state for salary scoring
         if not st.session_state.get("user_profile"):
-            st.session_state.user_profile = _pstore.get_profile(_uid)
-        _stored = _pstore.get_resume_text(_uid)
+            st.session_state.user_profile = _pstore.get_profile(user_id=_uid)
+        _stored = _pstore.get_resume_text(user_id=_uid)
         if _stored and len(_stored) > 200:
             from resume_editor import full_analysis
             from resume_parser import parse_resume
@@ -791,8 +791,8 @@ def _dashboard_impl():
                         import profile_store as _ps
 
                         _uid = st.session_state.get("active_user_id", 1)
-                        _ps.set_resume_text(text, _uid)
-                        st.session_state.user_profile = _ps.get_profile(_uid)
+                        _ps.set_resume_text(text, user_id=_uid)
+                        st.session_state.user_profile = _ps.get_profile(user_id=_uid)
                     except Exception as _e:
                         _log.warning("profile store save failed: %s", _e)
                     try:
@@ -1173,7 +1173,9 @@ def _dashboard_impl():
             from utils import _load_vault
 
             _vault_dash = _load_vault()
-            _vstats_dash = tracker.get_version_stats(st.session_state.get("active_user_id", 1))
+            _vstats_dash = tracker.get_version_stats(
+                user_id=st.session_state.get("active_user_id", 1)
+            )
             if len(_vault_dash) >= 2 and _vstats_dash:
                 st.markdown("---")
                 st.markdown(
@@ -1285,7 +1287,7 @@ def _dashboard_impl():
                 )
                 da, db, _ = st.columns([1.3, 1.5, 4])
                 with da:
-                    if tracker.is_saved(j["id"], st.session_state.get("active_user_id", 1)):
+                    if tracker.is_saved(j["id"], user_id=st.session_state.get("active_user_id", 1)):
                         st.button(
                             "✅ Saved",
                             key=f"dsv_{j['id']}",
@@ -1312,11 +1314,11 @@ def _dashboard_impl():
 
         # ──────── TAB 3: Today's Actions ─────────────────────────
         with dash_tab3:
-            _all_apps = tracker.get_all(st.session_state.get("active_user_id", 1))
+            _all_apps = tracker.get_all(user_id=st.session_state.get("active_user_id", 1))
             _tasks = _todays_tasks(apps=_all_apps)
 
             # ── Job Search Health Score ───────────────────────────
-            _hs = tracker.get_health_score(st.session_state.get("active_user_id", 1))
+            _hs = tracker.get_health_score(user_id=st.session_state.get("active_user_id", 1))
             if _hs["total_applied"] > 0:
                 _rr_color = (
                     "#10b981"

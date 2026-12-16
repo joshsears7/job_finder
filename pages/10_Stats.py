@@ -148,7 +148,7 @@ with tab_scanner:
 # ── Pipeline Overview ─────────────────────────────────────────────
 with tab_pipeline:
     st.markdown("<div class='section-tag'>Application Pipeline</div>", unsafe_allow_html=True)
-    apps = tracker.get_all(user_id)
+    apps = tracker.get_all(user_id=user_id)
 
     if not apps:
         st.markdown(
@@ -195,7 +195,7 @@ with tab_pipeline:
             )
 
         # Resume version A/B stats (legacy tracker-based)
-        vstats = tracker.get_version_stats(user_id)
+        vstats = tracker.get_version_stats(user_id=user_id)
         if vstats:
             st.divider()
             st.markdown(
@@ -229,7 +229,7 @@ with tab_ab:
             version_comparison,
         )
 
-        comparison = version_comparison(st.session_state.get("active_user_id", 1))
+        comparison = version_comparison(user_id=st.session_state.get("active_user_id", 1))
         ab_stats = comparison["stats"]
 
         if not ab_stats:

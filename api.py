@@ -288,13 +288,10 @@ def metrics():
 
     # Application pipeline counts
     try:
-        from collections import Counter as _Counter
-
-        apps = tracker.get_all()
-        counts = _Counter(a.get("status", "unknown") for a in apps)
+        counts = tracker.status_counts_all_users()
         for status, count in counts.items():
             lines.append(f'careeriq_applications_total{{status="{status}"}} {count}')
-        lines.append(f"careeriq_applications_total_all {len(apps)}")
+        lines.append(f"careeriq_applications_total_all {sum(counts.values())}")
     except Exception:
         pass
 
@@ -325,12 +322,11 @@ def metrics():
 
     # A/B test counts
     try:
-        from ab_testing import compute_stats
+        from ab_testing import platform_counts
 
-        ab = compute_stats()
-        total_ab_apps = sum(s.get("apps", 0) for s in ab)
-        lines.append(f"careeriq_ab_versions_total {len(ab)}")
-        lines.append(f"careeriq_ab_applications_total {total_ab_apps}")
+        ab = platform_counts()
+        lines.append(f"careeriq_ab_versions_total {ab['versions']}")
+        lines.append(f"careeriq_ab_applications_total {ab['applications']}")
     except Exception:
         pass
 

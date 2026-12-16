@@ -42,7 +42,7 @@ def create_guest(source: str = "") -> dict:
         from utils import DEMO_RESUME_TEXT
 
         demo_seed.seed(uid)
-        profile_store.set_resume_text(DEMO_RESUME_TEXT, uid)
+        profile_store.set_resume_text(DEMO_RESUME_TEXT, user_id=uid)
     except Exception:
         _log.exception("guest seed failed for user_id=%s", uid)
     return res
@@ -71,7 +71,7 @@ def purge_user_data(user_id: int):
     import job_alerts
 
     try:
-        os.remove(job_alerts._config_file(user_id))
+        os.remove(job_alerts._config_file(user_id=user_id))
     except FileNotFoundError:
         pass
 

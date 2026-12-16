@@ -14,7 +14,7 @@ st.markdown(
 )
 
 user_id = st.session_state.get("active_user_id", 1)
-profile = ps.get_profile(user_id)
+profile = ps.get_profile(user_id=user_id)
 
 tab_info, tab_search, tab_scanner, tab_alerts = st.tabs(
     ["Personal Info", "Job Search", "Scanner Config", "Job Alerts"]
@@ -85,7 +85,7 @@ with tab_info:
                 "years_experience": yrs_exp,
             }
         )
-        ps.save_profile(profile, user_id)
+        ps.save_profile(profile, user_id=user_id)
         st.success("Personal info saved.")
 
 # ── Job Search Preferences ────────────────────────────────────────
@@ -188,7 +188,7 @@ with tab_search:
                 ],
             }
         )
-        ps.save_profile(profile, user_id)
+        ps.save_profile(profile, user_id=user_id)
         st.success("Job search preferences saved.")
 
 # ── Scanner Config ────────────────────────────────────────────────
@@ -251,7 +251,7 @@ with tab_scanner:
                 "notify_on_fresh": notify_on_fresh,
             }
         )
-        ps.save_profile(profile, user_id)
+        ps.save_profile(profile, user_id=user_id)
         st.success("Scanner settings saved.")
 
     st.markdown("---")
@@ -282,7 +282,7 @@ with tab_alerts:
         "ntfy is a free, open-source push notification service. No account needed — just pick a topic name."
     )
 
-    al_cfg = _al_load(_al_uid)
+    al_cfg = _al_load(user_id=_al_uid)
     c_ntfy1, c_ntfy2 = st.columns([3, 1])
     ntfy_topic = c_ntfy1.text_input(
         "ntfy topic (e.g. careeriq-joshuasears-jobs)",
@@ -298,7 +298,7 @@ with tab_alerts:
         elif _an_t.consume_quota([(f"testntfy:{_al_uid}", 5)]) is not None:
             st.error("Test notification limit reached for today.")
         elif ntfy_topic.strip():
-            set_ntfy_topic(ntfy_topic.strip(), _al_uid)
+            set_ntfy_topic(ntfy_topic.strip(), user_id=_al_uid)
             ok = test_ntfy(ntfy_topic.strip())
             if ok:
                 st.success(
@@ -309,9 +309,9 @@ with tab_alerts:
         else:
             st.error("Enter an ntfy topic first.")
 
-    if ntfy_topic.strip() != al_cfg.get("ntfy_topic", ""):
+    if not st.session_state.get("is_guest") and ntfy_topic.strip() != al_cfg.get("ntfy_topic", ""):
         if st.button("Save ntfy Topic", key="al_save_topic"):
-            set_ntfy_topic(ntfy_topic.strip(), _al_uid)
+            set_ntfy_topic(ntfy_topic.strip(), user_id=_al_uid)
             st.success("Topic saved.")
 
     st.markdown(
@@ -351,7 +351,7 @@ with tab_alerts:
             key="al_email_toggle",
         )
         if _on != (al_cfg.get("alert_email", "").lower() == _acct_email.lower()):
-            set_alert_email(_acct_email if _on else "", _al_uid)
+            set_alert_email(_acct_email if _on else "", user_id=_al_uid)
             st.success("Email alerts on." if _on else "Email alerts off.")
         if _on and st.button("Send test email", key="al_email_test"):
             if _an.consume_quota([(f"testmail:{_al_uid}", 3)]) is not None:
@@ -380,7 +380,7 @@ with tab_alerts:
         al_min = st.slider("Min fit score to notify", 40, 95, 65, key="al_new_min")
         if st.button("Add Alert", type="primary", key="al_add_btn"):
             if al_role.strip() and al_cities:
-                add_alert(al_role.strip(), al_cities, al_min, _al_uid)
+                add_alert(al_role.strip(), al_cities, al_min, user_id=_al_uid)
                 st.success(
                     f"Alert added: '{al_role.strip()}' in {len(al_cities)} cities (score ≥ {al_min}%)"
                 )
@@ -416,7 +416,7 @@ with tab_alerts:
                 if st.button(
                     "🗑 Remove", key=f"al_del_{i}_{role_str[:15]}", use_container_width=True
                 ):
-                    remove_alert(role_str, cities, _al_uid)
+                    remove_alert(role_str, cities, user_id=_al_uid)
                     st.rerun()
 
     last_run = al_cfg.get("last_run")

@@ -34,7 +34,7 @@ STATUS_COLOR = {
 def _load_vault() -> dict:
     """Return {name: {text, score, saved}} from SQLite resume_versions table."""
     try:
-        return tracker.get_vault(st.session_state.get("active_user_id", 1))
+        return tracker.get_vault(user_id=st.session_state.get("active_user_id", 1))
     except Exception:
         return {}
 
@@ -66,9 +66,9 @@ def _todays_tasks(apps=None, contacts=None):
     tasks = []
     try:
         if apps is None:
-            apps = tracker.get_all(st.session_state.get("active_user_id", 1))
+            apps = tracker.get_all(user_id=st.session_state.get("active_user_id", 1))
         if contacts is None:
-            contacts = tracker.get_contacts(st.session_state.get("active_user_id", 1))
+            contacts = tracker.get_contacts(user_id=st.session_state.get("active_user_id", 1))
         today = date.today()
         for a in apps:
             if a["status"] == "applied" and a.get("date_applied"):

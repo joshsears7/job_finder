@@ -328,8 +328,8 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
     import tracker
     from job_fetcher import fetch_jobs
 
-    profile = profile_store.get_profile(user_id)
-    resume_text = profile_store.get_resume_text(user_id)
+    profile = profile_store.get_profile(user_id=user_id)
+    resume_text = profile_store.get_resume_text(user_id=user_id)
 
     roles = profile.get("target_roles", [])
     cities = profile.get("target_cities", [])
@@ -464,7 +464,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
             clt_jobs = fetch_all_charlotte_design_jobs(target_roles=roles[:5])
             jobs_found += len(clt_jobs)
             for j in clt_jobs:
-                if tracker.is_saved(j["id"], user_id) or not _title_ok(j):
+                if tracker.is_saved(j["id"], user_id=user_id) or not _title_ok(j):
                     continue
                 company_lower = (j.get("company") or "").lower()
                 if any(bl in company_lower for bl in blacklist):
@@ -500,7 +500,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
                         continue
 
                     # Skip if already saved
-                    if tracker.is_saved(j["id"], user_id):
+                    if tracker.is_saved(j["id"], user_id=user_id):
                         continue
 
                     score = _score_job_fast(
@@ -603,7 +603,7 @@ def _scannable_users() -> list[int]:
     for uid, _name in profile_store.get_all_profiles():
         if uid == demo or auth.is_guest(uid):
             continue
-        if profile_store.get_profile(uid).get("target_roles"):
+        if profile_store.get_profile(user_id=uid).get("target_roles"):
             users.append(uid)
     return users
 
@@ -611,10 +611,10 @@ def _scannable_users() -> list[int]:
 def _run_user_alerts(user_id: int):
     import job_alerts
 
-    cfg = job_alerts.load_config(user_id)
+    cfg = job_alerts.load_config(user_id=user_id)
     if not cfg.get("alerts") or not (cfg.get("ntfy_topic") or cfg.get("alert_email")):
         return
-    res = job_alerts.run_alerts(user_id)
+    res = job_alerts.run_alerts(user_id=user_id)
     log.info(f"Alerts user_id={user_id}: checked={res.get('checked')} sent={res.get('sent')}")
 
 
@@ -645,7 +645,9 @@ def watch_loop(owner_id: int = 1):
         for uid in users:
             if _stop_event.is_set():
                 break
-            interval = float(profile_store.get_profile(uid).get("scan_interval_hours", 4)) * 3600
+            interval = (
+                float(profile_store.get_profile(user_id=uid).get("scan_interval_hours", 4)) * 3600
+            )
             if time.time() - float(state.get(str(uid), 0)) < interval:
                 continue
             if not _network_up():

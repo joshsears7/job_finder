@@ -173,7 +173,7 @@ def get_all_profiles() -> list[tuple[int, str]]:
     return [(r["user_id"], r["name"]) for r in rows]
 
 
-def get_profile(user_id: int = 1) -> dict:
+def get_profile(*, user_id: int) -> dict:
     conn = _connect()
     row = conn.execute(f"SELECT * FROM user_profiles WHERE user_id={_db.P}", (user_id,)).fetchone()
     conn.close()
@@ -182,7 +182,7 @@ def get_profile(user_id: int = 1) -> dict:
     return dict(_DEFAULT_PROFILE)
 
 
-def save_profile(profile: dict, user_id: int = 1):
+def save_profile(profile: dict, *, user_id: int):
     with _db_lock:
         conn = _connect()
         data = _serialize(profile)
@@ -199,7 +199,7 @@ def save_profile(profile: dict, user_id: int = 1):
         conn.close()
 
 
-def get_resume_text(user_id: int = 1) -> str:
+def get_resume_text(*, user_id: int) -> str:
     conn = _connect()
     row = conn.execute(
         f"SELECT resume_text FROM user_profiles WHERE user_id={_db.P}", (user_id,)
@@ -208,7 +208,7 @@ def get_resume_text(user_id: int = 1) -> str:
     return (dict(row).get("resume_text") or "") if row else ""
 
 
-def set_resume_text(text: str, user_id: int = 1):
+def set_resume_text(text: str, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -219,7 +219,7 @@ def set_resume_text(text: str, user_id: int = 1):
         conn.close()
 
 
-def get_star_stories(user_id: int = 1) -> list:
+def get_star_stories(*, user_id: int) -> list:
     conn = _connect()
     try:
         row = conn.execute(
@@ -237,7 +237,7 @@ def get_star_stories(user_id: int = 1) -> list:
     return []
 
 
-def set_star_stories(stories: list, user_id: int = 1) -> bool:
+def set_star_stories(stories: list, *, user_id: int) -> bool:
     """Returns True on success, False on failure. Never silently loses data."""
     with _db_lock:
         conn = _connect()

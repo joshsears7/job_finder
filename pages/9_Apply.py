@@ -30,7 +30,7 @@ if not profile:
 # ── Job Selector ──────────────────────────────────────────────────
 st.markdown("<div class='section-tag'>Select a Job</div>", unsafe_allow_html=True)
 
-all_saved = tracker.get_all(st.session_state.get("active_user_id", 1))
+all_saved = tracker.get_all(user_id=st.session_state.get("active_user_id", 1))
 search_jobs = st.session_state.get("jobs", [])
 prefill = st.session_state.pop("apply_pkg_job", None)
 
@@ -448,7 +448,7 @@ if pkg_ats:
             _saved_app = next(
                 (
                     a
-                    for a in tracker.get_all(st.session_state.get("active_user_id", 1))
+                    for a in tracker.get_all(user_id=st.session_state.get("active_user_id", 1))
                     if a["job_id"] == _app_id_str
                 ),
                 None,

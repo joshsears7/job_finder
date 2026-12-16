@@ -40,11 +40,10 @@ def seed(user_id: int) -> bool:
 
 def _seed_profile(user_id: int):
     import profile_store as _ps
+
     # Ensure the profile row exists — save_profile() is UPDATE-only
     _ps_conn = db.connect(Path(__file__).parent / "applications.db")
-    _ps_conn.execute(
-        f"INSERT OR IGNORE INTO user_profiles (user_id) VALUES ({db.P})", (user_id,)
-    )
+    _ps_conn.execute(f"INSERT OR IGNORE INTO user_profiles (user_id) VALUES ({db.P})", (user_id,))
     _ps_conn.commit()
     _ps_conn.close()
 
@@ -256,9 +255,19 @@ def _seed_applications(user_id: int):
                     {db.P},{db.P},{db.P},{db.P},{db.P},{db.P})
             """,
             (
-                a["job_id"], a["title"], a["company"], a["location"], a["url"],
-                a["score"], a["source"], a["status"], a["date_saved"],
-                a["date_applied"], a["notes"], a["salary_min"], a["salary_max"],
+                a["job_id"],
+                a["title"],
+                a["company"],
+                a["location"],
+                a["url"],
+                a["score"],
+                a["source"],
+                a["status"],
+                a["date_saved"],
+                a["date_applied"],
+                a["notes"],
+                a["salary_min"],
+                a["salary_max"],
                 user_id,
             ),
         )
@@ -289,16 +298,32 @@ def _seed_applications(user_id: int):
 def _seed_analytics(user_id: int):
     base = date.today() - timedelta(days=14)
     event_schedule = [
-        (0, "session_start"), (0, "resume_analyzed"), (0, "resume_uploaded"),
-        (1, "session_start"), (1, "jobs_searched"), (1, "application_added"),
-        (2, "session_start"), (2, "jobs_searched"), (2, "cover_letter_gen"),
-        (3, "jobs_searched"), (3, "application_added"),
-        (5, "session_start"), (5, "resume_analyzed"), (5, "jobs_searched"),
-        (6, "cover_letter_gen"), (6, "application_added"),
-        (8, "session_start"), (8, "jobs_searched"),
-        (10, "session_start"), (10, "resume_analyzed"), (10, "cover_letter_gen"),
-        (12, "session_start"), (12, "jobs_searched"), (12, "application_added"),
-        (14, "session_start"), (14, "resume_analyzed"),
+        (0, "session_start"),
+        (0, "resume_analyzed"),
+        (0, "resume_uploaded"),
+        (1, "session_start"),
+        (1, "jobs_searched"),
+        (1, "application_added"),
+        (2, "session_start"),
+        (2, "jobs_searched"),
+        (2, "cover_letter_gen"),
+        (3, "jobs_searched"),
+        (3, "application_added"),
+        (5, "session_start"),
+        (5, "resume_analyzed"),
+        (5, "jobs_searched"),
+        (6, "cover_letter_gen"),
+        (6, "application_added"),
+        (8, "session_start"),
+        (8, "jobs_searched"),
+        (10, "session_start"),
+        (10, "resume_analyzed"),
+        (10, "cover_letter_gen"),
+        (12, "session_start"),
+        (12, "jobs_searched"),
+        (12, "application_added"),
+        (14, "session_start"),
+        (14, "resume_analyzed"),
     ]
     conn = _ana_conn()
     for day_offset, event in event_schedule:

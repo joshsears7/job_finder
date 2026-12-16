@@ -158,7 +158,7 @@ def _migrate_per_user_unique(conn, table: str, key: str, ddl: str, cols: str):
         raise
 
 
-def save_job(job, score=0, resume_version=None, user_id: int = 1):
+def save_job(job, score=0, resume_version=None, *, user_id: int):
     with _db_lock:
         conn = _connect()
         cur = conn.execute(
@@ -195,7 +195,7 @@ def save_job(job, score=0, resume_version=None, user_id: int = 1):
     return inserted
 
 
-def get_version_stats(user_id: int = 1):
+def get_version_stats(*, user_id: int):
     """Return {version_name: {saved, applied, interview, offer, response_rate}} for A/B tracking."""
     conn = _connect()
     rows = conn.execute(
@@ -226,7 +226,7 @@ def get_version_stats(user_id: int = 1):
     return result
 
 
-def get_all(user_id: int = 1):
+def get_all(*, user_id: int):
     conn = _connect()
     rows = conn.execute(
         f"SELECT * FROM applications WHERE user_id={db.P} ORDER BY date_saved DESC",
@@ -236,7 +236,17 @@ def get_all(user_id: int = 1):
     return [dict(r) for r in rows]
 
 
-def update_status(app_id, status, notes=None, user_id: int = 1):
+def status_counts_all_users() -> dict:
+    """Platform-wide pipeline counts for the API-key-protected /metrics endpoint only."""
+    conn = _connect()
+    rows = conn.execute(
+        "SELECT status, COUNT(*) AS cnt FROM applications GROUP BY status"
+    ).fetchall()
+    conn.close()
+    return {dict(r)["status"] or "unknown": dict(r)["cnt"] for r in rows}
+
+
+def update_status(app_id, status, notes=None, *, user_id: int):
     with _db_lock:
         conn = _connect()
         if notes is not None:
@@ -276,7 +286,7 @@ def update_status(app_id, status, notes=None, user_id: int = 1):
         conn.close()
 
 
-def delete_app(app_id, user_id: int = 1):
+def delete_app(app_id, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -286,7 +296,7 @@ def delete_app(app_id, user_id: int = 1):
         conn.close()
 
 
-def is_saved(job_id, user_id: int = 1):
+def is_saved(job_id, *, user_id: int):
     conn = _connect()
     result = conn.execute(
         f"SELECT id FROM applications WHERE job_id={db.P} AND user_id={db.P}", (job_id, user_id)
@@ -352,7 +362,7 @@ def _migrate_vault_from_json():
         pass
 
 
-def save_vault_version(name: str, text: str, score: int, date_saved: str = None, user_id: int = 1):
+def save_vault_version(name: str, text: str, score: int, date_saved: str = None, *, user_id: int):
     """Upsert a resume version by name."""
     with _db_lock:
         conn = _connect()
@@ -371,7 +381,7 @@ def save_vault_version(name: str, text: str, score: int, date_saved: str = None,
         conn.close()
 
 
-def get_vault(user_id: int = 1) -> dict:
+def get_vault(*, user_id: int) -> dict:
     """Return {name: {text, score, saved}} — drop-in replacement for JSON load."""
     conn = _connect()
     rows = conn.execute(
@@ -384,7 +394,7 @@ def get_vault(user_id: int = 1) -> dict:
     }
 
 
-def delete_vault_version(name: str, user_id: int = 1):
+def delete_vault_version(name: str, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -442,7 +452,8 @@ def save_contact(
     status="warm",
     next_action="",
     notes="",
-    user_id: int = 1,
+    *,
+    user_id: int,
 ):
     with _db_lock:
         conn = _connect()
@@ -470,7 +481,7 @@ def save_contact(
         conn.close()
 
 
-def get_contacts(user_id: int = 1):
+def get_contacts(*, user_id: int):
     conn = _connect()
     rows = conn.execute(
         f"SELECT * FROM contacts WHERE user_id={db.P} ORDER BY date_added DESC", (user_id,)
@@ -495,7 +506,7 @@ _CONTACT_COLS = frozenset(
 )
 
 
-def update_contact(contact_id, user_id: int = 1, **kwargs):
+def update_contact(contact_id, *, user_id: int, **kwargs):
     if not kwargs:
         return
     safe = {k: v for k, v in kwargs.items() if k in _CONTACT_COLS}
@@ -515,7 +526,7 @@ def update_contact(contact_id, user_id: int = 1, **kwargs):
         conn.close()
 
 
-def delete_contact(contact_id, user_id: int = 1):
+def delete_contact(contact_id, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -528,7 +539,7 @@ def delete_contact(contact_id, user_id: int = 1):
 # ── Follow-up Schedule ─────────────────────────────────────────────
 
 
-def get_due_followups(user_id: int = 1) -> list:
+def get_due_followups(*, user_id: int) -> list:
     """Return pending follow-ups due today or earlier, joined with application data."""
     from datetime import date
 
@@ -548,7 +559,7 @@ def get_due_followups(user_id: int = 1) -> list:
     return [dict(r) for r in rows]
 
 
-def get_all_followups(user_id: int = 1) -> list:
+def get_all_followups(*, user_id: int) -> list:
     conn = _connect()
     rows = conn.execute(
         f"""
@@ -564,7 +575,7 @@ def get_all_followups(user_id: int = 1) -> list:
     return [dict(r) for r in rows]
 
 
-def complete_followup(followup_id: int, user_id: int = 1):
+def complete_followup(followup_id: int, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -575,7 +586,7 @@ def complete_followup(followup_id: int, user_id: int = 1):
         conn.close()
 
 
-def skip_followup(followup_id: int, user_id: int = 1):
+def skip_followup(followup_id: int, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -586,7 +597,7 @@ def skip_followup(followup_id: int, user_id: int = 1):
         conn.close()
 
 
-def save_followup_draft(followup_id: int, draft: str, user_id: int = 1):
+def save_followup_draft(followup_id: int, draft: str, *, user_id: int):
     with _db_lock:
         conn = _connect()
         conn.execute(
@@ -600,7 +611,7 @@ def save_followup_draft(followup_id: int, draft: str, user_id: int = 1):
 # ── Job Search Health Score ────────────────────────────────────────
 
 
-def get_health_score(user_id: int = 1) -> dict:
+def get_health_score(*, user_id: int) -> dict:
     """Return pipeline health metrics used by the dashboard Today's Actions tab."""
     from datetime import date, timedelta
 
@@ -652,7 +663,7 @@ def get_health_score(user_id: int = 1) -> dict:
 
 
 def log_scanner_run(
-    jobs_found=0, jobs_saved=0, jobs_notified=0, cities="", roles="", duration=0.0, user_id=1
+    jobs_found=0, jobs_saved=0, jobs_notified=0, cities="", roles="", duration=0.0, *, user_id: int
 ):
     with _db_lock:
         conn = _connect()
@@ -678,7 +689,7 @@ def log_scanner_run(
         conn.close()
 
 
-def get_scanner_runs(limit=10, user_id=1) -> list:
+def get_scanner_runs(limit=10, *, user_id: int) -> list:
     conn = _connect()
     rows = conn.execute(
         f"SELECT * FROM scanner_runs WHERE user_id={db.P} ORDER BY run_at DESC LIMIT {db.P}",

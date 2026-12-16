@@ -756,7 +756,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
                             )
         ca, cb, cc, cd = st.columns([1.3, 1.5, 2.2, 1.5])
         with ca:
-            if tracker.is_saved(j["id"], st.session_state.get("active_user_id", 1)):
+            if tracker.is_saved(j["id"], user_id=st.session_state.get("active_user_id", 1)):
                 st.button("✅ Saved", key=f"sv_{j['id']}", disabled=True, use_container_width=True)
             else:
                 if st.button("Save", key=f"sv_{j['id']}", use_container_width=True):
@@ -1008,7 +1008,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 st.caption("Paste a job description to unlock AI company intelligence.")
 
         # ── Referral Radar ──────────────────────────────────────
-        _all_contacts = tracker.get_contacts(st.session_state.get("active_user_id", 1))
+        _all_contacts = tracker.get_contacts(user_id=st.session_state.get("active_user_id", 1))
         _co_lower = j["company"].lower().strip()
         _matches = [c for c in _all_contacts if c.get("company", "").lower().strip() == _co_lower]
         if _matches:

@@ -281,6 +281,7 @@ def _run_server():
                 resume_text=args.get("resume_text", ""),
                 job_description=args.get("job_description", ""),
                 persist=False,
+                user_id=1,  # MCP server is the local owner's tool
             )
 
         else:

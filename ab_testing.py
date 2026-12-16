@@ -70,7 +70,7 @@ _init()
 
 
 def save_version(
-    name: str, raw_text: str, label: str = "", summary: str = "", user_id: int = 1
+    name: str, raw_text: str, label: str = "", summary: str = "", *, user_id: int
 ) -> int:
     """Save a resume version. Returns the new version id."""
     with _lock:
@@ -85,7 +85,7 @@ def save_version(
     return vid
 
 
-def get_versions(user_id: int = 1) -> list[dict]:
+def get_versions(*, user_id: int) -> list[dict]:
     """Return the user's resume versions sorted by creation date desc."""
     with _lock:
         conn = _connect()
@@ -96,7 +96,7 @@ def get_versions(user_id: int = 1) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def delete_version(version_id: int, user_id: int = 1) -> bool:
+def delete_version(version_id: int, *, user_id: int) -> bool:
     with _lock:
         conn = _connect()
         conn.execute("DELETE FROM resume_versions WHERE id=? AND user_id=?", (version_id, user_id))
@@ -105,7 +105,7 @@ def delete_version(version_id: int, user_id: int = 1) -> bool:
     return True
 
 
-def update_version_label(version_id: int, label: str, user_id: int = 1):
+def update_version_label(version_id: int, label: str, *, user_id: int):
     with _lock:
         conn = _connect()
         conn.execute(
@@ -125,7 +125,8 @@ def log_application(
     company: str,
     applied_date: str = "",
     notes: str = "",
-    user_id: int = 1,
+    *,
+    user_id: int,
 ) -> int:
     """Log an application against a specific resume version. Returns app id."""
     if not applied_date:
@@ -153,7 +154,7 @@ def log_application(
 
 
 def update_application_status(
-    app_id: int, status: str, response_days: int = None, notes: str = None, user_id: int = 1
+    app_id: int, status: str, response_days: int = None, notes: str = None, *, user_id: int
 ):
     """Update outcome of an AB application."""
     with _lock:
@@ -182,7 +183,7 @@ def update_application_status(
         conn.close()
 
 
-def get_applications(version_id: int = None, user_id: int = 1) -> list[dict]:
+def get_applications(version_id: int = None, *, user_id: int) -> list[dict]:
     """Get the user's AB applications, optionally filtered by version."""
     with _lock:
         conn = _connect()
@@ -203,13 +204,23 @@ def get_applications(version_id: int = None, user_id: int = 1) -> list[dict]:
 # ── Analytics ─────────────────────────────────────────────────────
 
 
-def compute_stats(user_id: int = 1) -> list[dict]:
+def platform_counts() -> dict:
+    """Platform-wide totals for the API-key-protected /metrics endpoint only."""
+    with _lock:
+        conn = _connect()
+        versions = conn.execute("SELECT COUNT(*) FROM resume_versions").fetchone()[0]
+        apps = conn.execute("SELECT COUNT(*) FROM ab_applications").fetchone()[0]
+        conn.close()
+    return {"versions": versions, "applications": apps}
+
+
+def compute_stats(*, user_id: int) -> list[dict]:
     """
     Compute per-version stats:
     applications, responses (any status != applied), interviews, offers,
     response_rate, avg_response_days.
     """
-    versions = get_versions(user_id)
+    versions = get_versions(user_id=user_id)
     all_apps = get_applications(user_id=user_id)
 
     results = []
@@ -252,12 +263,12 @@ def compute_stats(user_id: int = 1) -> list[dict]:
     return results
 
 
-def version_comparison(user_id: int = 1) -> dict:
+def version_comparison(*, user_id: int) -> dict:
     """
     Head-to-head version comparison. Returns:
     best_response_rate, best_interview_rate, summary insights.
     """
-    stats = compute_stats(user_id)
+    stats = compute_stats(user_id=user_id)
     has_data = [s for s in stats if s["apps"] >= 3]  # min 3 apps to be meaningful
 
     if len(has_data) < 2:

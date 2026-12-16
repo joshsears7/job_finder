@@ -33,7 +33,7 @@ tab_qs, tab_star, tab_salary, tab_ask, tab_debrief = st.tabs(
 with tab_qs:
     st.markdown("<div class='section-tag'>Job Context</div>", unsafe_allow_html=True)
 
-    all_saved = tracker.get_all(st.session_state.get("active_user_id", 1))
+    all_saved = tracker.get_all(user_id=st.session_state.get("active_user_id", 1))
     job_list = [
         (a["title"], a["company"], a.get("url", ""), "")
         for a in all_saved
@@ -229,7 +229,7 @@ with tab_star:
             import profile_store as _ps_star
 
             _uid_star = st.session_state.get("active_user_id", 1)
-            st.session_state["star_stories"] = _ps_star.get_star_stories(_uid_star)
+            st.session_state["star_stories"] = _ps_star.get_star_stories(user_id=_uid_star)
         except Exception:
             st.session_state["star_stories"] = []
 
@@ -284,7 +284,7 @@ with tab_star:
 
                     _ps_star.set_star_stories(
                         st.session_state["star_stories"],
-                        st.session_state.get("active_user_id", 1),
+                        user_id=st.session_state.get("active_user_id", 1),
                     )
                 except Exception:
                     pass
@@ -334,7 +334,7 @@ with tab_star:
 
                         _ps_star.set_star_stories(
                             st.session_state["star_stories"],
-                            st.session_state.get("active_user_id", 1),
+                            user_id=st.session_state.get("active_user_id", 1),
                         )
                     except Exception:
                         pass

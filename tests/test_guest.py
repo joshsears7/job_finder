@@ -20,12 +20,12 @@ def test_guest_gets_private_seeded_sandbox(all_stores):
 
     g1, g2 = _new_guest("a"), _new_guest("b")
     assert g1 != g2 and auth.is_guest(g1) and auth.is_guest(g2)
-    assert len(tracker.get_all(g1)) > 0, "guest should see sample pipeline"
-    assert profile_store.get_resume_text(g1)
+    assert len(tracker.get_all(user_id=g1)) > 0, "guest should see sample pipeline"
+    assert profile_store.get_resume_text(user_id=g1)
     tracker.save_contact(name="Only G1", user_id=g1)
-    assert tracker.get_contacts(g2) == []
-    ids_g1 = {a["id"] for a in tracker.get_all(g1)}
-    assert ids_g1.isdisjoint({a["id"] for a in tracker.get_all(g2)})
+    assert tracker.get_contacts(user_id=g2) == []
+    ids_g1 = {a["id"] for a in tracker.get_all(user_id=g1)}
+    assert ids_g1.isdisjoint({a["id"] for a in tracker.get_all(user_id=g2)})
 
 
 def test_guest_cannot_log_in_with_a_password(all_stores):
@@ -47,7 +47,7 @@ def test_convert_guest_keeps_data_and_enables_login(all_stores):
     assert res["ok"], res
     assert not auth.is_guest(uid)
     assert auth.login("new@x.co", "longenough1")["user_id"] == uid
-    assert tracker.is_saved("kept-job", uid)
+    assert tracker.is_saved("kept-job", user_id=uid)
     assert not auth.convert_guest(uid, "again@x.co", "N", "longenough1")["ok"]
 
 
@@ -78,7 +78,7 @@ def test_expired_guests_purged_from_every_store(all_stores, monkeypatch):
         "Grew revenue 20% using SQL.", "cover_letter", resume_text="SQL", user_id=uid
     )
     ab_testing.save_version("A", "t", user_id=uid)
-    job_alerts.set_ntfy_topic("t", uid)
+    job_alerts.set_ntfy_topic("t", user_id=uid)
 
     assert guest.purge_expired() == 0, "fresh guest must not be purged"
     monkeypatch.setattr(guest, "GUEST_TTL_HOURS", -1)
@@ -94,7 +94,7 @@ def test_expired_guests_purged_from_every_store(all_stores, monkeypatch):
                 ).fetchone()[0]
                 assert left == 0, f"{path.name}:{table} still holds {left} guest rows"
     assert not (all_stores / f"job_alerts_config_{uid}.json").exists()
-    assert auth.get_user(keep) and len(tracker.get_all(keep)) == 1
+    assert auth.get_user(keep) and len(tracker.get_all(user_id=keep)) == 1
 
 
 def test_guest_creation_does_not_consume_real_signup_capacity(all_stores, monkeypatch):

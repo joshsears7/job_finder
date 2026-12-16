@@ -266,7 +266,8 @@ def evaluate(
     job_description: str = "",
     model: str = "haiku",
     persist: bool = True,
-    user_id: int = 1,
+    *,
+    user_id: int,
 ) -> dict:
     """
     Evaluate a generated output across 5 dimensions.
@@ -338,12 +339,12 @@ def evaluate(
     }
 
     if persist:
-        _persist(result, user_id)
+        _persist(result, user_id=user_id)
 
     return result
 
 
-def _persist(result: dict, user_id: int = 1):
+def _persist(result: dict, *, user_id: int):
     import json
 
     with _lock:
@@ -377,7 +378,7 @@ def _persist(result: dict, user_id: int = 1):
 # ── Aggregate stats ────────────────────────────────────────────────
 
 
-def get_eval_history(limit: int = 50, user_id: int = 1) -> list[dict]:
+def get_eval_history(limit: int = 50, *, user_id: int) -> list[dict]:
     """Return the user's recent eval results."""
     import json
 

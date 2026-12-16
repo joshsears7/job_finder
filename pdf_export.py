@@ -370,7 +370,9 @@ def apply_package_pdf(name, job, ats, cover_letter_text, bullets_text, thankyou_
         _verdict_label = _verdict[0] if len(_verdict) > 0 else "weak"
         _verdict_text = _verdict[1] if len(_verdict) > 1 else ""
         pdf.section_header("ATS Compatibility Score")
-        color = GREEN if _verdict_label == "strong" else (AMBER if _verdict_label == "medium" else RED)
+        color = (
+            GREEN if _verdict_label == "strong" else (AMBER if _verdict_label == "medium" else RED)
+        )
         pdf.score_box(ats["score"], _verdict_label.upper()[:1], label="ATS Score")
         pdf.set_font("Helvetica", "", 9.5)
         pdf.set_text_color(*color)

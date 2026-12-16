@@ -6,8 +6,8 @@ def test_alerts_never_mail_a_foreign_address(all_stores, monkeypatch):
     import job_alerts
 
     uid = auth.register("owner@x.co", "O", "longenough1", source="r")["user_id"]
-    job_alerts.add_alert("Analyst", ["🌍 Remote"], 0, uid)
-    job_alerts.set_alert_email("victim@elsewhere.com", uid)
+    job_alerts.add_alert("Analyst", ["🌍 Remote"], 0, user_id=uid)
+    job_alerts.set_alert_email("victim@elsewhere.com", user_id=uid)
     sent_to = []
     monkeypatch.setattr(job_alerts, "send_email", lambda to, *a: sent_to.append(to) or True)
     monkeypatch.setattr(job_alerts, "send_ntfy", lambda *a, **k: True)
@@ -27,11 +27,11 @@ def test_alerts_never_mail_a_foreign_address(all_stores, monkeypatch):
             }
         ],
     )
-    job_alerts.run_alerts(uid)
+    job_alerts.run_alerts(user_id=uid)
     assert sent_to == []
-    job_alerts.set_alert_email("owner@x.co", uid)
-    job_alerts.save_config({**job_alerts.load_config(uid), "seen_ids": []}, uid)
-    job_alerts.run_alerts(uid)
+    job_alerts.set_alert_email("owner@x.co", user_id=uid)
+    job_alerts.save_config({**job_alerts.load_config(user_id=uid), "seen_ids": []}, user_id=uid)
+    job_alerts.run_alerts(user_id=uid)
     assert sent_to == ["owner@x.co"]
 
 

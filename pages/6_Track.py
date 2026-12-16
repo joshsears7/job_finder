@@ -20,7 +20,7 @@ tab_pipeline, tab_followup, tab_crm = st.tabs(["Pipeline", "Follow-Ups", "Networ
 # ── Pipeline ──────────────────────────────────────────────────────
 with tab_pipeline:
     _uid = st.session_state.get("active_user_id", 1)
-    apps = tracker.get_all(_uid)
+    apps = tracker.get_all(user_id=_uid)
 
     if not apps:
         st.markdown(
@@ -153,7 +153,7 @@ with tab_pipeline:
 with tab_followup:
     st.markdown("<div class='section-tag'>Follow-Ups Due Now</div>", unsafe_allow_html=True)
     user_id = st.session_state.get("active_user_id", 1)
-    due = tracker.get_due_followups(user_id)
+    due = tracker.get_due_followups(user_id=user_id)
 
     if not due:
         st.markdown(
@@ -210,14 +210,14 @@ with tab_followup:
                     use_container_width=True,
                     type="primary",
                 ):
-                    tracker.save_followup_draft(fu["followup_id"], draft, _uid)
-                    tracker.complete_followup(fu["followup_id"], _uid)
+                    tracker.save_followup_draft(fu["followup_id"], draft, user_id=_uid)
+                    tracker.complete_followup(fu["followup_id"], user_id=_uid)
                     st.rerun()
             with fu_c2:
                 if st.button(
                     "⏭ Skip", key=f"fu_skip_{fu['followup_id']}", use_container_width=True
                 ):
-                    tracker.skip_followup(fu["followup_id"], _uid)
+                    tracker.skip_followup(fu["followup_id"], user_id=_uid)
                     st.rerun()
             with fu_c3:
                 if st.button(
@@ -244,7 +244,7 @@ with tab_followup:
 
     # All scheduled follow-ups
     with st.expander("View full follow-up schedule"):
-        all_fu = tracker.get_all_followups(user_id)
+        all_fu = tracker.get_all_followups(user_id=user_id)
         if all_fu:
             for fu in all_fu:
                 st_icon = (
@@ -323,7 +323,7 @@ with tab_crm:
             else:
                 st.error("Name is required.")
 
-    contacts = tracker.get_contacts(_uid)
+    contacts = tracker.get_contacts(user_id=_uid)
 
     if not contacts:
         st.markdown(
@@ -406,11 +406,15 @@ with tab_crm:
                         type="primary",
                     ):
                         tracker.update_contact(
-                            c["id"], _uid, status=new_status, next_action=new_next, notes=new_notes
+                            c["id"],
+                            user_id=_uid,
+                            status=new_status,
+                            next_action=new_next,
+                            notes=new_notes,
                         )
                         st.success("Updated.")
                         st.rerun()
                 with btn2:
                     if st.button("🗑 Delete", key=f"crm_del_{c['id']}", use_container_width=True):
-                        tracker.delete_contact(c["id"], _uid)
+                        tracker.delete_contact(c["id"], user_id=_uid)
                         st.rerun()

@@ -2,6 +2,7 @@
 testpaths = ["tests"]
 markers = [
     "slow: marks tests that require the sentence-transformer model (run with -m slow)",
+    "network: makes a real outbound HTTPS request",
 ]
 addopts = "-q"
 

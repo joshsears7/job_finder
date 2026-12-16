@@ -68,7 +68,9 @@ def _get_client():
 
 _SESSION_LIMIT = int(os.getenv("AI_SESSION_LIMIT", "30"))
 _USER_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_PER_USER", "60"))
+_NEW_USER_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_NEW_USER", "15"))
 _DEMO_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_DEMO", "100"))
+_SOURCE_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_PER_SOURCE", "120"))
 _GLOBAL_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_GLOBAL", "1500"))
 
 
@@ -76,8 +78,10 @@ def _ai_quota_block() -> str | None:
     """Return a user-facing reason if this Claude call must be refused, else None.
 
     The public deployment lets anyone (including no-sign-up demo visitors) trigger paid API
-    calls, so every web-session call is metered. Calls outside a Streamlit session (MCP server,
-    local scripts, scanner) are the owner's own and are not capped.
+    calls, so every web-session call is metered against server-side daily buckets: the account
+    (lower for accounts under 24h old), the client source, and the whole platform. The global
+    bucket is the hard spend ceiling; the others stop one actor from using all of it. Calls
+    outside a Streamlit session (MCP server, local scripts, scanner) are the owner's and uncapped.
     """
     try:
         from streamlit.runtime.scriptrunner import get_script_run_ctx
@@ -88,27 +92,36 @@ def _ai_quota_block() -> str | None:
     except Exception:
         return None
     import analytics
+    import auth
 
     used = st.session_state.get("_ai_calls", 0)
     if used >= _SESSION_LIMIT:
         return "AI limit for this session reached — refresh later or sign in to your own account."
     st.session_state["_ai_calls"] = used + 1
     uid = int(st.session_state.get("active_user_id", 1))
-    limit = _DEMO_DAILY_LIMIT if st.session_state.get("is_demo_user") else _USER_DAILY_LIMIT
+    if st.session_state.get("is_demo_user"):
+        user_limit = _DEMO_DAILY_LIMIT
+    else:
+        age = auth.account_age_hours(uid)
+        user_limit = _NEW_USER_DAILY_LIMIT if age is not None and age < 24 else _USER_DAILY_LIMIT
+    source = analytics.request_source()
+    buckets = [("global", _GLOBAL_DAILY_LIMIT), (f"u:{uid}", user_limit)]
+    if source != "local":
+        buckets.append((f"src:{source}", _SOURCE_DAILY_LIMIT))
     try:
-        reason = analytics.consume_ai_call(uid, limit, _GLOBAL_DAILY_LIMIT)
+        blocked = analytics.consume_ai_call(buckets)
     except Exception:
         _log.exception("AI quota check failed — refusing call")
         return "AI features are temporarily unavailable."
-    if reason == "global":
+    if blocked is None:
+        return None
+    if blocked == "global":
         return "AI features have hit today's platform limit — please try again tomorrow."
-    if reason == "user":
-        if st.session_state.get("is_demo_user"):
-            return (
-                "The shared demo has used today's AI allowance — create a free account to continue."
-            )
-        return "You've reached today's AI limit for your account — it resets at midnight."
-    return None
+    if blocked.startswith("src:"):
+        return "Today's AI limit for your network has been reached — try again tomorrow."
+    if st.session_state.get("is_demo_user"):
+        return "The shared demo has used today's AI allowance — create a free account to continue."
+    return "You've reached today's AI limit for your account — it resets at midnight."
 
 
 def claude_available() -> bool:

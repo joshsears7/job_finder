@@ -49,11 +49,11 @@ def _init():
     db.create_table(
         conn,
         """
-        CREATE TABLE IF NOT EXISTS ai_usage (
-            user_id INTEGER NOT NULL,
-            day     TEXT    NOT NULL,
-            calls   INTEGER DEFAULT 0,
-            PRIMARY KEY (user_id, day)
+        CREATE TABLE IF NOT EXISTS ai_quota (
+            bucket TEXT    NOT NULL,
+            day    TEXT    NOT NULL,
+            calls  INTEGER DEFAULT 0,
+            PRIMARY KEY (bucket, day)
         )
     """,
     )
@@ -63,31 +63,46 @@ def _init():
 
 _init()
 
-# user_id 0 is the platform-wide bucket; it caps total spend even if someone opens many accounts.
-_GLOBAL_BUCKET = 0
+
+def request_source() -> str:
+    """Hashed client IP of the current Streamlit request ('local' off-network or outside a
+    session). Spoofable, so only ever one layer of a limit, never the whole control."""
+    import hashlib
+
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx() is None:
+            return "local"
+        import streamlit as st
+
+        ip = st.context.ip_address
+    except Exception:
+        return "local"
+    if not ip:
+        return "local"
+    return hashlib.sha256(f"careeriq:{ip}".encode()).hexdigest()[:20]
 
 
-def consume_ai_call(user_id: int, user_limit: int, global_limit: int) -> str | None:
-    """Count one Claude call against today's quotas. Returns None if allowed, else the reason."""
+def consume_ai_call(buckets: list[tuple[str, int]]) -> str | None:
+    """Count one Claude call against every (bucket, daily_limit). Returns the first bucket
+    that is already full (nothing is counted then), else None after counting all."""
     today = datetime.date.today().isoformat()
     with _lock:
         conn = _conn()
         try:
-            counts = {}
-            for uid in (user_id, _GLOBAL_BUCKET):
+            for bucket, limit in buckets:
                 row = conn.execute(
-                    f"SELECT calls FROM ai_usage WHERE user_id={db.P} AND day={db.P}", (uid, today)
+                    f"SELECT calls FROM ai_quota WHERE bucket={db.P} AND day={db.P}",
+                    (bucket, today),
                 ).fetchone()
-                counts[uid] = dict(row)["calls"] if row else 0
-            if counts[_GLOBAL_BUCKET] >= global_limit:
-                return "global"
-            if counts[user_id] >= user_limit:
-                return "user"
-            for uid in (user_id, _GLOBAL_BUCKET):
+                if (dict(row)["calls"] if row else 0) >= limit:
+                    return bucket
+            for bucket, _limit in buckets:
                 conn.execute(
-                    f"""INSERT INTO ai_usage (user_id, day, calls) VALUES ({db.P},{db.P},1)
-                        ON CONFLICT(user_id, day) DO UPDATE SET calls = ai_usage.calls + 1""",
-                    (uid, today),
+                    f"""INSERT INTO ai_quota (bucket, day, calls) VALUES ({db.P},{db.P},1)
+                        ON CONFLICT(bucket, day) DO UPDATE SET calls = ai_quota.calls + 1""",
+                    (bucket, today),
                 )
             conn.commit()
             return None

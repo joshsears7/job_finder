@@ -157,23 +157,80 @@ def fetch_hn_mentions(company: str, max_results: int = 5) -> list[dict]:
 # ── Tech stack signals via BuiltWith-style header scraping ─────────
 
 
-def _is_public_url(url: str) -> bool:
+def _resolve_public(url: str):
+    """Return (parsed, ip) if every address the host resolves to is public, else None."""
     import ipaddress
     import socket
     from urllib.parse import urlparse
 
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return False
+        return None
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
-        infos = socket.getaddrinfo(parsed.hostname, parsed.port or 443, proto=socket.IPPROTO_TCP)
+        infos = socket.getaddrinfo(parsed.hostname, port, proto=socket.IPPROTO_TCP)
     except OSError:
-        return False
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global or ip.is_multicast:
-            return False
-    return True
+        return None
+    ips = [info[4][0] for info in infos]
+    for ip in ips:
+        addr = ipaddress.ip_address(ip)
+        if not addr.is_global or addr.is_multicast:
+            return None
+    return (parsed, ips[0]) if ips else None
+
+
+def _is_public_url(url: str) -> bool:
+    return _resolve_public(url) is not None
+
+
+class _FetchResult:
+    def __init__(self, status: int, headers: dict, body: bytes):
+        self.status_code = status
+        self.headers = headers
+        self.text = body.decode("utf-8", errors="replace")
+
+
+def _pinned_get(url: str):
+    # Connect to the exact IP that passed the public-address check. Resolving again inside
+    # requests would let a DNS-rebinding host answer "public" for the check and "internal"
+    # for the connection. TLS still verifies the certificate against the real hostname.
+    import certifi
+    import urllib3
+
+    resolved = _resolve_public(url)
+    if resolved is None:
+        return None
+    parsed, ip = resolved
+    host = parsed.hostname
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    host_header = host if parsed.port is None else f"{host}:{parsed.port}"
+    common = {"timeout": urllib3.Timeout(connect=5, read=10), "retries": False, "maxsize": 1}
+    if parsed.scheme == "https":
+        pool = urllib3.HTTPSConnectionPool(
+            ip,
+            port,
+            server_hostname=host,
+            assert_hostname=host,
+            cert_reqs="CERT_REQUIRED",
+            ca_certs=certifi.where(),
+            **common,
+        )
+    else:
+        pool = urllib3.HTTPConnectionPool(ip, port, **common)
+    try:
+        resp = pool.request(
+            "GET",
+            path,
+            headers={**_HEADERS, "Host": host_header},
+            redirect=False,
+            preload_content=False,
+        )
+        body = resp.read(2_000_000, decode_content=True)
+        resp.release_conn()
+        return _FetchResult(resp.status, dict(resp.headers), body)
+    finally:
+        pool.close()
 
 
 def _safe_get(url: str, max_hops: int = 3):
@@ -182,11 +239,12 @@ def _safe_get(url: str, max_hops: int = 3):
     from urllib.parse import urljoin
 
     for _ in range(max_hops + 1):
-        if not _is_public_url(url):
+        r = _pinned_get(url)
+        if r is None:
             return None
-        r = requests.get(url, headers=_HEADERS, timeout=10, allow_redirects=False)
-        if r.is_redirect and r.headers.get("location"):
-            url = urljoin(url, r.headers["location"])
+        location = {k.lower(): v for k, v in r.headers.items()}.get("location")
+        if r.status_code in (301, 302, 303, 307, 308) and location:
+            url = urljoin(url, location)
             continue
         return r
     return None

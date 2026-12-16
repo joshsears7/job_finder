@@ -47,7 +47,12 @@ inject_css()
 def _auth_gate():
     """Show login/register UI. Returns True if user is authenticated."""
     if st.session_state.get("auth_user_id"):
-        return True
+        # An account can disappear under an open tab (expired guest purged); writing on under a
+        # dead id would create rows nothing ever cleans up.
+        if _auth.session_user_valid(st.session_state["auth_user_id"]):
+            return True
+        st.session_state.clear()
+        st.warning("Your session ended — guest sandboxes are deleted after 24 hours.")
 
     st.markdown(
         """
@@ -995,7 +1000,7 @@ def _dashboard_impl():
         _sc = score_color(analysis["overall_score"])
         hdr_l.markdown(
             f"<div style='font-size:1.7rem;font-weight:900;color:#f1f5f9;letter-spacing:-.025em;white-space:nowrap;overflow:visible'>"
-            f"{profile['name']}</div>"
+            f"{xe(profile['name'])}</div>"
             f"<div style='font-size:13px;color:#64748b;margin-top:2px'>"
             f"Resume score: <b style='color:{_sc}'>"
             f"{analysis['overall_score']}% — Grade {analysis['grade']}</b></div>",

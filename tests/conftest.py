@@ -2,6 +2,11 @@
 Shared fixtures for CareerIQ test suite.
 """
 
+import os as _os
+import tempfile as _tempfile
+
+# Tests must never open the live Chroma index (concurrent writers corrupt it).
+_os.environ["CAREERIQ_CHROMA_DIR"] = _tempfile.mkdtemp(prefix="careeriq-chroma-")
 import os
 import sys
 

@@ -144,3 +144,74 @@ def test_scanner_skips_guests(all_stores, monkeypatch):
     uid = _new_guest()
     monkeypatch.setattr(auth, "ensure_demo_user", lambda: {"ok": True, "user_id": -1})
     assert uid not in background_scanner._scannable_users()
+
+
+def test_claimed_guest_cannot_convert_and_converted_guest_is_not_purged(all_stores, monkeypatch):
+    import auth
+    import guest
+    import tracker
+
+    a, b = _new_guest("a"), _new_guest("b")
+    assert auth.claim_guest_for_purge(a)
+    assert not auth.convert_guest(a, "late@x.co", "L", "longenough1", source="z")["ok"]
+    assert auth.convert_guest(b, "won@x.co", "W", "longenough1", source="z")["ok"]
+    tracker.save_job({**SAMPLE_JOB, "id": "keep-me"}, score=1, user_id=b)
+    monkeypatch.setattr(guest, "GUEST_TTL_HOURS", -1)
+    monkeypatch.setattr(auth, "expired_guest_ids", lambda *_a, **_k: [a, b])
+    assert guest.purge_expired() == 1
+    assert auth.get_user(a) is None
+    assert tracker.is_saved("keep-me", user_id=b), "converted account's data was purged"
+
+
+def test_failed_purge_keeps_row_for_retry(all_stores, monkeypatch):
+    import auth
+    import guest
+
+    uid = _new_guest()
+    real_purge = guest.purge_user_data
+    monkeypatch.setattr(guest, "GUEST_TTL_HOURS", -1)
+    monkeypatch.setattr(guest, "purge_user_data", lambda _uid: False)
+    assert guest.purge_expired() == 0
+    assert auth.get_user(uid) is not None, "row deleted despite failed purge: data stranded"
+    assert not auth.session_user_valid(uid), "claimed guest session must end"
+    # Restore only this function: monkeypatch.undo() would also undo all_stores and point
+    # the retry at the real databases.
+    monkeypatch.setattr(guest, "purge_user_data", real_purge)
+    assert guest.purge_expired() == 1
+
+
+def test_purged_guest_session_is_invalid(all_stores, monkeypatch):
+    import auth
+    import guest
+
+    uid = _new_guest()
+    assert auth.session_user_valid(uid)
+    monkeypatch.setattr(guest, "GUEST_TTL_HOURS", -1)
+    guest.purge_expired()
+    assert not auth.session_user_valid(uid)
+
+
+def test_real_signup_cannot_use_guest_domain(all_stores):
+    import auth
+
+    assert not auth.register("x@" + auth.GUEST_DOMAIN, "X", "longenough1", source="r")["ok"]
+
+
+def test_purge_refuses_real_users(all_stores):
+    import auth
+    import guest
+    import tracker
+
+    uid = auth.register("real2@x.co", "R", "longenough1", source="r")["user_id"]
+    tracker.save_job(SAMPLE_JOB, score=1, user_id=uid)
+    assert guest.purge_user_data(uid) is False
+    assert len(tracker.get_all(user_id=uid)) == 1
+
+
+def test_convert_respects_global_signup_cap(all_stores, monkeypatch):
+    import auth
+
+    monkeypatch.setattr(auth, "_REG_GLOBAL_PER_HOUR", 1)
+    auth.register("first@x.co", "F", "longenough1", source="r1")
+    uid = _new_guest("g")
+    assert not auth.convert_guest(uid, "second@x.co", "S", "longenough1", source="r2")["ok"]

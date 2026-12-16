@@ -6,6 +6,7 @@ Enables semantic job search and persistent embedding cache.
 """
 
 import logging
+import os
 from pathlib import Path
 
 import chromadb
@@ -13,7 +14,10 @@ from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunct
 
 logger = logging.getLogger(__name__)
 
-_DB_DIR = Path(__file__).parent / "chroma_db"
+# Chroma's PersistentClient is single-process: two processes writing one directory corrupted
+# the index (segfault on every open, 2026-12-16). Each process role gets its own directory;
+# it is a rebuildable cache, so nothing is lost by not sharing it.
+_DB_DIR = Path(os.getenv("CAREERIQ_CHROMA_DIR") or Path(__file__).parent / "chroma_db")
 _DB_DIR.mkdir(exist_ok=True)
 
 _EMBED_FN = SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")

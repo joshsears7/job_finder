@@ -149,7 +149,8 @@ def register(email: str, name: str, password: str, source: str = "") -> dict:
         return {"ok": False, "error": "All fields required."}
     if len(password) < 8:
         return {"ok": False, "error": "Password must be at least 8 characters."}
-    if "@" not in email or len(email) > 254 or len(name) > 100:
+    # The guest domain marks accounts for deletion after 24h; a real signup must never get it.
+    if "@" not in email or len(email) > 254 or len(name) > 100 or is_guest_email(email):
         return {"ok": False, "error": "Enter a valid email and name."}
     pwd_hash = _hash_bcrypt(password)
     conn = _conn()
@@ -352,12 +353,25 @@ def convert_guest(user_id: int, email: str, name: str, password: str, source: st
                 >= _REG_PER_SOURCE_PER_DAY
             ):
                 return {"ok": False, "error": "Too many accounts created — try again tomorrow."}
+            if (
+                _count(
+                    conn,
+                    f"SELECT COUNT(*) AS cnt FROM registrations WHERE ts >= {db.P} AND source NOT LIKE {db.P}",
+                    (_ago(60), "guest:%"),
+                )
+                >= _REG_GLOBAL_PER_HOUR
+            ):
+                return {"ok": False, "error": "Sign-ups are busy right now — try again shortly."}
             if conn.execute(f"SELECT id FROM users WHERE email={db.P}", (email,)).fetchone():
                 return {"ok": False, "error": "An account with that email already exists."}
-            conn.execute(
-                f"UPDATE users SET email={db.P}, name={db.P}, pwd_hash={db.P}, salt={db.P} WHERE id={db.P} AND email LIKE {db.P}",
-                (email, name, pwd_hash, "bcrypt", user_id, "%@" + GUEST_DOMAIN),
+            cur = conn.execute(
+                f"UPDATE users SET email={db.P}, name={db.P}, pwd_hash={db.P}, salt={db.P} "
+                f"WHERE id={db.P} AND email LIKE {db.P} AND name <> {db.P}",
+                (email, name, pwd_hash, "bcrypt", user_id, "%@" + GUEST_DOMAIN, _PURGING),
             )
+            if cur.rowcount != 1:
+                conn.rollback()
+                return {"ok": False, "error": "This guest session has expired."}
             conn.execute(
                 f"INSERT INTO registrations (source, ts) VALUES ({db.P},{db.P})",
                 (source, datetime.now(UTC).isoformat()),
@@ -380,6 +394,29 @@ def expired_guest_ids(ttl_hours: float, limit: int = 200) -> list[int]:
     cutoff = datetime.now(UTC) - timedelta(hours=ttl_hours)
     out = [dict(r)["id"] for r in rows if _parse_ts(dict(r)["created_at"]) < cutoff]
     return out[:limit]
+
+
+_PURGING = "__purging__"
+
+
+def claim_guest_for_purge(user_id: int) -> bool:
+    """Atomically mark a guest as being purged so it can no longer be converted. A failed
+    purge leaves the mark in place and the next pass retries."""
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            f"UPDATE users SET name={db.P} WHERE id={db.P} AND email LIKE {db.P}",
+            (_PURGING, user_id, "%@" + GUEST_DOMAIN),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def session_user_valid(user_id: int) -> bool:
+    u = get_user(user_id)
+    return bool(u) and u["name"] != _PURGING
 
 
 def delete_user_row(user_id: int):

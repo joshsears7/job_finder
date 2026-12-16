@@ -12,6 +12,11 @@ Run via LaunchAgent (auto-installed with setup_scanner.py) or manually:
 Logs each run to scanner_runs table in SQLite.
 """
 
+import os as _os
+from pathlib import Path as _Path
+
+# Must be set before vector_store is imported (via job_fetcher): the Streamlit app owns chroma_db/.
+_os.environ.setdefault("CAREERIQ_CHROMA_DIR", str(_Path(__file__).parent / "chroma_db_scanner"))
 import argparse
 import json
 import logging

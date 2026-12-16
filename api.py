@@ -33,9 +33,9 @@ app = FastAPI(
     version="1.0.0",
 )
 
-_DEFAULT_ORIGINS = (
-    "http://localhost:8501,https://*.hf.space,https://*.up.railway.app,https://*.streamlit.app"
-)
+# Exact origins only: Starlette does not expand "*." patterns, and a wildcard over a shared host
+# would admit every other tenant's app. Add deployments via CORS_ORIGINS.
+_DEFAULT_ORIGINS = "http://localhost:8501,https://mycareeriq.streamlit.app"
 _ALLOWED_ORIGINS = [
     o.strip() for o in os.getenv("CORS_ORIGINS", _DEFAULT_ORIGINS).split(",") if o.strip()
 ]

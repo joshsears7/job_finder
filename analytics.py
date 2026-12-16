@@ -67,7 +67,6 @@ _init()
 def request_source() -> str:
     """Hashed client IP of the current Streamlit request ('local' off-network or outside a
     session). Spoofable, so only ever one layer of a limit, never the whole control."""
-    import hashlib
 
     try:
         from streamlit.runtime.scriptrunner import get_script_run_ctx
@@ -79,13 +78,19 @@ def request_source() -> str:
         ip = st.context.ip_address
     except Exception:
         return "local"
-    if not ip:
+    return hash_source(ip)
+
+
+def hash_source(ip: str | None) -> str:
+    import hashlib
+
+    if not ip or ip in ("127.0.0.1", "::1"):
         return "local"
     return hashlib.sha256(f"careeriq:{ip}".encode()).hexdigest()[:20]
 
 
-def consume_ai_call(buckets: list[tuple[str, int]]) -> str | None:
-    """Count one Claude call against every (bucket, daily_limit). Returns the first bucket
+def consume_quota(buckets: list[tuple[str, int]]) -> str | None:
+    """Count one use (Claude call, alert email, ...) against every (bucket, daily_limit). Returns the first bucket
     that is already full (nothing is counted then), else None after counting all."""
     today = datetime.date.today().isoformat()
     with _lock:

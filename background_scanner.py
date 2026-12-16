@@ -601,7 +601,7 @@ def _scannable_users() -> list[int]:
     demo = auth.ensure_demo_user().get("user_id")
     users = []
     for uid, _name in profile_store.get_all_profiles():
-        if uid == demo:
+        if uid == demo or auth.is_guest(uid):
             continue
         if profile_store.get_profile(uid).get("target_roles"):
             users.append(uid)
@@ -630,6 +630,12 @@ def watch_loop(owner_id: int = 1):
     # stretched to ~4 days. Poll wall-clock time in short ticks instead; persist last scan
     # times per user so a launchd restart doesn't trigger immediate rescans.
     while not _stop_event.is_set():
+        try:
+            import guest
+
+            guest.purge_expired()
+        except Exception:
+            log.exception("Guest purge failed")
         try:
             users = _scannable_users()
         except Exception as e:

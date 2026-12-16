@@ -63,32 +63,32 @@ def _auth_gate():
         unsafe_allow_html=True,
     )
 
-    # ── One-click demo ────────────────────────────────────────────
+    # ── Try without an account: a private, expiring guest sandbox ──
     demo_col = st.columns([1, 2, 1])[1]
     with demo_col:
-        if st.button("Try Live Demo", use_container_width=True, type="primary", key="try_demo"):
-            with st.spinner("Loading demo…"):
-                res = _auth.ensure_demo_user()
-                if res["ok"]:
-                    uid = res["user_id"]
-                    # Seed demo resume if not already stored
-                    try:
-                        import profile_store as _ps
+        if st.button(
+            "Try it free — no account needed",
+            use_container_width=True,
+            type="primary",
+            key="try_demo",
+        ):
+            with st.spinner("Setting up your private sandbox…"):
+                import guest as _guest
 
-                        if not _ps.get_resume_text(uid):
-                            from utils import DEMO_RESUME_TEXT
-
-                            _ps.set_resume_text(DEMO_RESUME_TEXT, uid)
-                    except Exception as _e:
-                        _log.warning("demo resume seed failed: %s", _e)
-                    st.session_state["auth_user_id"] = uid
-                    st.session_state["auth_user_name"] = res["name"]
-                    st.session_state["active_user_id"] = uid
-                    st.session_state["is_demo_user"] = True
-                    st.rerun()
+                res = _guest.create_guest(source=_analytics.request_source())
+            if res["ok"]:
+                st.session_state["auth_user_id"] = res["user_id"]
+                st.session_state["auth_user_name"] = "Guest"
+                st.session_state["active_user_id"] = res["user_id"]
+                st.session_state["is_guest"] = True
+                st.rerun()
+            else:
+                st.error(res["error"])
 
         st.markdown(
-            "<div style='text-align:center;color:#334155;font-size:11.5px;margin:.5rem 0 1.25rem'>Loads a sample resume &amp; pre-built profile — no sign-up needed</div>",
+            "<div style='text-align:center;color:#64748b;font-size:11.5px;margin:.5rem 0 1.25rem'>"
+            "Your own private sandbox with a sample resume and pipeline. Nothing is shared with "
+            "other visitors, and it's deleted after 24 hours unless you save it.</div>",
             unsafe_allow_html=True,
         )
 
@@ -183,6 +183,32 @@ with st.sidebar:
 
 if not _auth_gate():
     st.stop()
+
+# ── Guest banner + "save my work" ─────────────────────────────────
+if st.session_state.get("is_guest"):
+    import guest as _guest
+
+    _gid = st.session_state["active_user_id"]
+    with st.sidebar:
+        st.info(
+            f"Guest mode: private to you, deleted in about {int(_guest.hours_left(_gid))}h. "
+            "Save it to keep your work."
+        )
+        with st.expander("Save my work — create account"):
+            _cv_name = st.text_input("Full Name", key="cv_name")
+            _cv_email = st.text_input("Email", key="cv_email")
+            _cv_pwd = st.text_input("Password (8+ chars)", type="password", key="cv_pwd")
+            if st.button("Create account", key="cv_btn", type="primary"):
+                _cv = _auth.convert_guest(
+                    _gid, _cv_email, _cv_name, _cv_pwd, source=_analytics.request_source()
+                )
+                if _cv["ok"]:
+                    st.session_state["is_guest"] = False
+                    st.session_state["auth_user_name"] = _cv["name"]
+                    st.success("Saved — sign in with this email from now on.")
+                    st.rerun()
+                else:
+                    st.error(_cv["error"])
 
 # ── Track session once per login ──────────────────────────────────
 if not st.session_state.get("_session_tracked"):

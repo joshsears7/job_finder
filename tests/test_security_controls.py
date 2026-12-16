@@ -89,30 +89,30 @@ def tmp_analytics(tmp_path, monkeypatch):
 
 def test_ai_quota_per_user(tmp_analytics):
     b = [("global", 100), ("u:7", 3)]
-    assert all(tmp_analytics.consume_ai_call(b) is None for _ in range(3))
-    assert tmp_analytics.consume_ai_call(b) == "u:7"
-    assert tmp_analytics.consume_ai_call([("global", 100), ("u:8", 3)]) is None
+    assert all(tmp_analytics.consume_quota(b) is None for _ in range(3))
+    assert tmp_analytics.consume_quota(b) == "u:7"
+    assert tmp_analytics.consume_quota([("global", 100), ("u:8", 3)]) is None
 
 
 def test_ai_quota_per_source_stops_one_client_using_global(tmp_analytics):
     for uid in range(5):
         assert (
-            tmp_analytics.consume_ai_call([("global", 100), (f"u:{uid}", 50), ("src:a", 5)]) is None
+            tmp_analytics.consume_quota([("global", 100), (f"u:{uid}", 50), ("src:a", 5)]) is None
         )
-    assert tmp_analytics.consume_ai_call([("global", 100), ("u:99", 50), ("src:a", 5)]) == "src:a"
-    assert tmp_analytics.consume_ai_call([("global", 100), ("u:99", 50), ("src:b", 5)]) is None
+    assert tmp_analytics.consume_quota([("global", 100), ("u:99", 50), ("src:a", 5)]) == "src:a"
+    assert tmp_analytics.consume_quota([("global", 100), ("u:99", 50), ("src:b", 5)]) is None
 
 
 def test_ai_quota_global_ceiling_beats_many_accounts(tmp_analytics):
     for uid in range(5):
-        assert tmp_analytics.consume_ai_call([("global", 5), (f"u:{uid}", 50)]) is None
-    assert tmp_analytics.consume_ai_call([("global", 5), ("u:99", 50)]) == "global"
+        assert tmp_analytics.consume_quota([("global", 5), (f"u:{uid}", 50)]) is None
+    assert tmp_analytics.consume_quota([("global", 5), ("u:99", 50)]) == "global"
 
 
 def test_blocked_call_is_not_counted(tmp_analytics):
-    tmp_analytics.consume_ai_call([("global", 100), ("u:1", 1)])
+    tmp_analytics.consume_quota([("global", 100), ("u:1", 1)])
     for _ in range(5):
-        tmp_analytics.consume_ai_call([("global", 100), ("u:1", 1)])
+        tmp_analytics.consume_quota([("global", 100), ("u:1", 1)])
     conn = tmp_analytics._conn()
     assert conn.execute("SELECT calls FROM ai_quota WHERE bucket='global'").fetchone()[0] == 1
 

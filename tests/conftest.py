@@ -96,3 +96,53 @@ def tmp_db(tmp_path, monkeypatch):
     tr._init_contacts()
     tr._init_resume_vault()
     yield str(db_path)
+
+
+@pytest.fixture
+def all_stores(tmp_path, monkeypatch):
+    """Point every per-user store (and the demo seeder) at fresh temp files."""
+    import ab_testing
+    import analytics
+    import auth
+    import demo_seed
+    import eval_engine
+    import guest
+    import job_alerts
+    import profile_store
+    import tracker
+
+    app_db = tmp_path / "applications.db"
+    ana_db = tmp_path / "analytics.db"
+    eval_db = tmp_path / "eval_results.db"
+    for mod, attr, val in [
+        (tracker, "_SQLITE_PATH", app_db),
+        (profile_store, "_SQLITE_PATH", app_db),
+        (demo_seed, "_APP_DB", app_db),
+        (demo_seed, "_ANA_DB", ana_db),
+        (analytics, "_SQLITE_PATH", ana_db),
+        (eval_engine, "_SQLITE_PATH", eval_db),
+        (ab_testing, "_DB", str(tmp_path / "ab.db")),
+        (auth, "_SQLITE_PATH", tmp_path / "users.db"),
+        (job_alerts, "_CONFIG_DIR", str(tmp_path)),
+        (job_alerts, "_LEGACY_CONFIG_FILE", str(tmp_path / "none.json")),
+    ]:
+        monkeypatch.setattr(mod, attr, val)
+    monkeypatch.setattr(
+        guest,
+        "_STORES",
+        {
+            app_db: guest._STORES[guest._DIR / "applications.db"],
+            ana_db: ["events"],
+            eval_db: ["eval_results"],
+        },
+    )
+    tracker.init_db()
+    tracker._init_contacts()
+    tracker._init_resume_vault()
+    profile_store.init_profiles()
+    analytics._init()
+    eval_engine._init()
+    ab_testing._init()
+    auth._init()
+    auth._init_throttle_tables()
+    return tmp_path

@@ -291,7 +291,13 @@ with tab_alerts:
         key="al_ntfy_topic",
     )
     if c_ntfy2.button("Test Notification", key="al_ntfy_test", use_container_width=True):
-        if ntfy_topic.strip():
+        import analytics as _an_t
+
+        if st.session_state.get("is_guest"):
+            st.error("Create an account to set up notifications.")
+        elif _an_t.consume_quota([(f"testntfy:{_al_uid}", 5)]) is not None:
+            st.error("Test notification limit reached for today.")
+        elif ntfy_topic.strip():
             set_ntfy_topic(ntfy_topic.strip(), _al_uid)
             ok = test_ntfy(ntfy_topic.strip())
             if ok:
@@ -328,29 +334,32 @@ with tab_alerts:
     import os as _os
 
     _has_sg = bool(_os.getenv("SENDGRID_API_KEY", ""))
-    c_email1, c_email2 = st.columns([3, 1])
-    _alert_email = c_email1.text_input(
-        "Email to notify",
-        value=al_cfg.get("alert_email", ""),
-        placeholder="you@email.com",
-        key="al_email_input",
-        disabled=not _has_sg,
-    )
-    if not _has_sg:
-        st.caption("Add SENDGRID_API_KEY to your secrets to enable email alerts.")
-    if _has_sg and c_email2.button("Test Email", key="al_email_test", use_container_width=True):
-        if _alert_email.strip():
-            set_alert_email(_alert_email.strip(), _al_uid)
-            ok = test_email(_alert_email.strip())
-            st.success("Test email sent — check your inbox.") if ok else st.error(
-                "Send failed — verify your SENDGRID_API_KEY and email address."
-            )
-        else:
-            st.error("Enter an email address first.")
-    if _has_sg and _alert_email.strip() != al_cfg.get("alert_email", ""):
-        if st.button("Save Email", key="al_save_email"):
-            set_alert_email(_alert_email.strip(), _al_uid)
-            st.success("Email saved.")
+    import analytics as _an
+    import auth as _auth_mod
+
+    # Alerts only ever go to the signed-in account's own email, never a typed-in address.
+    _acct_email = (_auth_mod.get_user(_al_uid) or {}).get("email", "")
+    _is_shared = bool(st.session_state.get("is_guest"))
+    if _is_shared or not _acct_email:
+        st.caption("Create an account to receive email alerts.")
+    elif not _has_sg:
+        st.caption("Email alerts are not configured on this server (SENDGRID_API_KEY).")
+    else:
+        _on = st.toggle(
+            f"Email alerts to {_acct_email}",
+            value=al_cfg.get("alert_email", "").lower() == _acct_email.lower(),
+            key="al_email_toggle",
+        )
+        if _on != (al_cfg.get("alert_email", "").lower() == _acct_email.lower()):
+            set_alert_email(_acct_email if _on else "", _al_uid)
+            st.success("Email alerts on." if _on else "Email alerts off.")
+        if _on and st.button("Send test email", key="al_email_test"):
+            if _an.consume_quota([(f"testmail:{_al_uid}", 3)]) is not None:
+                st.error("Test email limit reached for today.")
+            elif test_email(_acct_email):
+                st.success("Test email sent — check your inbox.")
+            else:
+                st.error("Send failed — try again later.")
 
     st.markdown("---")
     st.markdown("<div class='section-tag'>Alert Configurations</div>", unsafe_allow_html=True)

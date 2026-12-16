@@ -219,8 +219,9 @@ def health():
 
 
 @app.post("/auth/register")
-def register(req: RegisterRequest, _rl=Depends(_rate_limit)):
-    result = _auth.register(req.email, req.name, req.password)
+def register(req: RegisterRequest, request: Request, _rl=Depends(_rate_limit)):
+    src = analytics.hash_source(request.client.host if request.client else None)
+    result = _auth.register(req.email, req.name, req.password, source=src)
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=result["error"])
     token = _auth.create_token(result["user_id"], req.name)
@@ -228,8 +229,9 @@ def register(req: RegisterRequest, _rl=Depends(_rate_limit)):
 
 
 @app.post("/auth/login")
-def login(req: LoginRequest, _rl=Depends(_rate_limit)):
-    result = _auth.login(req.email, req.password)
+def login(req: LoginRequest, request: Request, _rl=Depends(_rate_limit)):
+    src = analytics.hash_source(request.client.host if request.client else None)
+    result = _auth.login(req.email, req.password, source=src)
     if not result["ok"]:
         raise HTTPException(status_code=401, detail=result["error"])
     token = _auth.create_token(result["user_id"], result["name"])

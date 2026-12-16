@@ -168,6 +168,12 @@ def test_ntfy(topic: str) -> bool:
     )
 
 
+def _alert_send_allowed(user_id: int, kind: str, per_day: int) -> bool:
+    import analytics
+
+    return analytics.consume_quota([(f"{kind}:{user_id}", per_day)]) is None
+
+
 # ── Main runner ───────────────────────────────────────────────────
 
 
@@ -183,6 +189,13 @@ def run_alerts(user_id: int = 1) -> dict:
     config = load_config(user_id)
     topic = config.get("ntfy_topic", "")
     alert_email = config.get("alert_email", "")
+    # Only ever mail the account's own login address: an arbitrary recipient would turn the
+    # server's SendGrid key into a spam relay. Older configs may hold another address.
+    import auth
+
+    account = auth.get_user(user_id) or {}
+    if alert_email and alert_email.strip().lower() != (account.get("email") or "").lower():
+        alert_email = ""
     resume_text = config.get("resume_text", "")
     if not resume_text:
         import profile_store
@@ -225,11 +238,11 @@ def run_alerts(user_id: int = 1) -> dict:
                     f"{j.get('description', '')[:120]}…"
                 )
                 notified = False
-                if topic:
+                if topic and _alert_send_allowed(user_id, "alertntfy", 50):
                     notified = send_ntfy(
                         topic, f"New: {j['title']} @ {j['company']}", body, j.get("url", "")
                     )
-                if alert_email:
+                if alert_email and _alert_send_allowed(user_id, "alertmail", 20):
                     _raw_url = j.get("url", "")
                     job_url = _raw_url if str(_raw_url).startswith(("https://", "http://")) else ""
                     _e = _html.escape

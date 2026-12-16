@@ -143,6 +143,7 @@ def _verify(password: str, stored_hash: str, salt: str) -> bool:
 def register(email: str, name: str, password: str, source: str = "") -> dict:
     """Returns {ok, error, user_id}"""
     email = email.strip().lower()
+    source = source or "unknown"
     if not email or not password or not name:
         return {"ok": False, "error": "All fields required."}
     if len(password) < 8:
@@ -156,8 +157,7 @@ def register(email: str, name: str, password: str, source: str = "") -> dict:
             # New accounts each get an AI allowance, so account creation itself is rate limited
             # server-side (per source, plus a global hourly cap that spoofed sources can't dodge).
             if (
-                source
-                and _count(
+                _count(
                     conn,
                     f"SELECT COUNT(*) AS cnt FROM registrations WHERE source={db.P} AND ts >= {db.P}",
                     (source, _ago(24 * 60)),
@@ -168,8 +168,8 @@ def register(email: str, name: str, password: str, source: str = "") -> dict:
             if (
                 _count(
                     conn,
-                    f"SELECT COUNT(*) AS cnt FROM registrations WHERE ts >= {db.P}",
-                    (_ago(60),),
+                    f"SELECT COUNT(*) AS cnt FROM registrations WHERE ts >= {db.P} AND source NOT LIKE {db.P}",
+                    (_ago(60), "guest:%"),
                 )
                 >= _REG_GLOBAL_PER_HOUR
             ):
@@ -181,7 +181,7 @@ def register(email: str, name: str, password: str, source: str = "") -> dict:
             )
             conn.execute(
                 f"INSERT INTO registrations (source, ts) VALUES ({db.P},{db.P})",
-                (source or "unknown", datetime.now(UTC).isoformat()),
+                (source, datetime.now(UTC).isoformat()),
             )
             conn.commit()
         return {"ok": True, "user_id": user_id, "name": name}
@@ -197,6 +197,7 @@ def register(email: str, name: str, password: str, source: str = "") -> dict:
 def login(email: str, password: str, source: str = "") -> dict:
     """Returns {ok, error, user_id, name}"""
     email = email.strip().lower()
+    source = source or "unknown"
     locked = {"ok": False, "error": "Too many failed attempts — try again in 15 minutes."}
     conn = _conn()
     try:
@@ -256,14 +257,140 @@ def account_age_hours(user_id: int) -> float | None:
         conn.close()
     if not row or not dict(row).get("created_at"):
         return None
-    created = dict(row)["created_at"]
-    if isinstance(created, str):
-        # SQLite stores naive UTC ("2026-12-16 14:12:33"); Postgres NOW() cast to TEXT keeps the
-        # session offset ("2026-12-16 09:12:33.12-05"), which must not be dropped.
-        created = datetime.fromisoformat(created.strip().replace(" ", "T"))
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=UTC)
-    return (datetime.now(UTC) - created).total_seconds() / 3600
+    return (datetime.now(UTC) - _parse_ts(dict(row)["created_at"])).total_seconds() / 3600
+
+
+def _parse_ts(value) -> datetime:
+    # SQLite stores naive UTC ("2026-12-16 14:12:33"); Postgres NOW() cast to TEXT keeps the
+    # session offset ("2026-12-16 09:12:33.12-05"), which must not be dropped.
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.strip().replace(" ", "T"))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value
+
+
+# ── Guest accounts ────────────────────────────────────────────────
+# A guest is a real, isolated user row with an unusable login. It exists so people can try the
+# app without signing up and without sharing a sandbox with other visitors.
+GUEST_DOMAIN = "guest.careeriq.invalid"
+_GUESTS_PER_SOURCE_PER_DAY = int(os.getenv("GUESTS_PER_SOURCE_PER_DAY", "20"))
+_GUESTS_GLOBAL_PER_HOUR = int(os.getenv("GUESTS_PER_HOUR", "300"))
+
+
+def is_guest_email(email: str | None) -> bool:
+    return bool(email) and email.endswith("@" + GUEST_DOMAIN)
+
+
+def is_guest(user_id: int) -> bool:
+    u = get_user(user_id)
+    return bool(u) and is_guest_email(u["email"])
+
+
+def create_guest_user(source: str = "") -> dict:
+    import secrets
+
+    source = f"guest:{source or 'unknown'}"
+    email = f"guest-{secrets.token_hex(8)}@{GUEST_DOMAIN}"
+    unusable = _hash_bcrypt(secrets.token_urlsafe(32))
+    conn = _conn()
+    try:
+        with _throttle_lock:
+            if (
+                _count(
+                    conn,
+                    f"SELECT COUNT(*) AS cnt FROM registrations WHERE source={db.P} AND ts >= {db.P}",
+                    (source, _ago(24 * 60)),
+                )
+                >= _GUESTS_PER_SOURCE_PER_DAY
+                or _count(
+                    conn,
+                    f"SELECT COUNT(*) AS cnt FROM registrations WHERE source LIKE {db.P} AND ts >= {db.P}",
+                    ("guest:%", _ago(60)),
+                )
+                >= _GUESTS_GLOBAL_PER_HOUR
+            ):
+                return {"ok": False, "error": "Guest access is busy right now — try again later."}
+            user_id = db.insert_returning(
+                conn,
+                f"INSERT INTO users (email, name, pwd_hash, salt) VALUES ({db.P},{db.P},{db.P},{db.P})",
+                (email, "Guest", unusable, "bcrypt"),
+            )
+            conn.execute(
+                f"INSERT INTO registrations (source, ts) VALUES ({db.P},{db.P})",
+                (source, datetime.now(UTC).isoformat()),
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "user_id": user_id, "name": "Guest"}
+
+
+def convert_guest(user_id: int, email: str, name: str, password: str, source: str = "") -> dict:
+    """Turn a guest into a normal account in place, keeping everything they made."""
+    if not is_guest(user_id):
+        return {"ok": False, "error": "This session is not a guest session."}
+    email = email.strip().lower()
+    source = source or "unknown"
+    if not email or not password or not name:
+        return {"ok": False, "error": "All fields required."}
+    if len(password) < 8:
+        return {"ok": False, "error": "Password must be at least 8 characters."}
+    if "@" not in email or len(email) > 254 or len(name) > 100 or is_guest_email(email):
+        return {"ok": False, "error": "Enter a valid email and name."}
+    pwd_hash = _hash_bcrypt(password)
+    conn = _conn()
+    try:
+        with _throttle_lock:
+            if (
+                _count(
+                    conn,
+                    f"SELECT COUNT(*) AS cnt FROM registrations WHERE source={db.P} AND ts >= {db.P}",
+                    (source, _ago(24 * 60)),
+                )
+                >= _REG_PER_SOURCE_PER_DAY
+            ):
+                return {"ok": False, "error": "Too many accounts created — try again tomorrow."}
+            if conn.execute(f"SELECT id FROM users WHERE email={db.P}", (email,)).fetchone():
+                return {"ok": False, "error": "An account with that email already exists."}
+            conn.execute(
+                f"UPDATE users SET email={db.P}, name={db.P}, pwd_hash={db.P}, salt={db.P} WHERE id={db.P} AND email LIKE {db.P}",
+                (email, name, pwd_hash, "bcrypt", user_id, "%@" + GUEST_DOMAIN),
+            )
+            conn.execute(
+                f"INSERT INTO registrations (source, ts) VALUES ({db.P},{db.P})",
+                (source, datetime.now(UTC).isoformat()),
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "user_id": user_id, "name": name}
+
+
+def expired_guest_ids(ttl_hours: float, limit: int = 200) -> list[int]:
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT id, created_at FROM users WHERE email LIKE {db.P} ORDER BY id LIMIT {db.P}",
+            ("%@" + GUEST_DOMAIN, limit * 5),
+        ).fetchall()
+    finally:
+        conn.close()
+    cutoff = datetime.now(UTC) - timedelta(hours=ttl_hours)
+    out = [dict(r)["id"] for r in rows if _parse_ts(dict(r)["created_at"]) < cutoff]
+    return out[:limit]
+
+
+def delete_user_row(user_id: int):
+    conn = _conn()
+    try:
+        conn.execute(
+            f"DELETE FROM users WHERE id={db.P} AND email LIKE {db.P}",
+            (user_id, "%@" + GUEST_DOMAIN),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def ensure_demo_user() -> dict:

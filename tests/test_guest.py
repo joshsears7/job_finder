@@ -84,6 +84,26 @@ def test_expired_guests_purged_from_every_store(all_stores, monkeypatch):
     monkeypatch.setattr(guest, "GUEST_TTL_HOURS", -1)
     assert guest.purge_expired() == 1
     assert auth.get_user(uid) is None
+    import db
+
+    if db.IS_POSTGRES:
+        conn = db.connect()
+        tables = [
+            dict(r)["table_name"]
+            for r in conn.execute(
+                "SELECT table_name FROM information_schema.columns "
+                "WHERE column_name='user_id' AND table_schema='public'"
+            ).fetchall()
+        ]
+        assert "applications" in tables and "events" in tables
+        for table in tables:
+            left = dict(
+                conn.execute(
+                    f"SELECT COUNT(*) AS n FROM {table} WHERE user_id=%s", (uid,)
+                ).fetchone()
+            )["n"]
+            assert left == 0, f"postgres:{table} still holds {left} guest rows"
+        conn.close()
     for path in all_stores.glob("*.db"):
         conn = sqlite3.connect(path)
         for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
@@ -93,6 +113,7 @@ def test_expired_guests_purged_from_every_store(all_stores, monkeypatch):
                     f"SELECT COUNT(*) FROM {table} WHERE user_id=?", (uid,)
                 ).fetchone()[0]
                 assert left == 0, f"{path.name}:{table} still holds {left} guest rows"
+        conn.close()
     assert not (all_stores / f"job_alerts_config_{uid}.json").exists()
     assert auth.get_user(keep) and len(tracker.get_all(user_id=keep)) == 1
 

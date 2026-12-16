@@ -5,6 +5,7 @@ Cover letter generator, ATS scanner, and interview prep.
 Uses Claude API when ANTHROPIC_API_KEY is set; falls back to local templates.
 """
 
+import logging
 import re
 
 import scorer as _scorer
@@ -291,7 +292,7 @@ def _build_bullet_suggestion(kw, resume_text):
             if float(scores[best_idx]) > 0.22:
                 closest = sentences[best_idx].strip().rstrip(".")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     def _ctx(base):
         if closest:

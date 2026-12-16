@@ -1,3 +1,5 @@
+import pytest
+
 """
 Tests for tracker.py — SQLite operations using a temp DB via conftest.tmp_db.
 """
@@ -239,6 +241,13 @@ class TestMultiUser:
 
     def test_legacy_global_unique_schema_is_migrated(self, tmp_path, monkeypatch):
         import sqlite3
+
+        import db
+
+        if db.IS_POSTGRES:
+            pytest.skip(
+                "SQLite table-rebuild migration; Postgres path covered by the live PG migration run"
+            )
 
         import tracker as tr
 

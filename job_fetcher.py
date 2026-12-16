@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 
@@ -44,7 +45,7 @@ def _index_jobs_async(jobs: list) -> None:
                         location=j.get("location", ""),
                     )
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     import threading
 
@@ -549,7 +550,7 @@ def fetch_jobs(role, location="", num_results=20):
             try:
                 _add(f.result())
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     result = _dedup_jobs(jobs)
     _index_jobs_async(result)

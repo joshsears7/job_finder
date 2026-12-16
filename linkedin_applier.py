@@ -70,7 +70,7 @@ class LinkedInSession:
             if self._pw:
                 self._pw.__exit__(None, None, None)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     def __enter__(self):
         return self.start()
@@ -237,7 +237,7 @@ class LinkedInSession:
                             if label_el:
                                 label_text = label_el.inner_text().lower()
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
                     # Auto-fill known fields
                     val = ""
@@ -256,7 +256,7 @@ class LinkedInSession:
                         try:
                             inp.fill(val)
                         except Exception:
-                            pass
+                            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
                 # Fill cover letter textarea if present
                 if cover_letter:
@@ -271,7 +271,7 @@ class LinkedInSession:
                                 ta.fill(cover_letter[:2000])
                                 break
                         except Exception:
-                            pass
+                            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
                 steps_completed += 1
 
@@ -356,7 +356,7 @@ def run_apply_session(
             try:
                 status_callback(msg)
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     _email = email or os.getenv("LINKEDIN_EMAIL", "")
     _password = password or os.getenv("LINKEDIN_PASSWORD", "")

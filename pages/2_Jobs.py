@@ -1,3 +1,4 @@
+import logging
 import re
 from collections import Counter
 
@@ -177,7 +178,7 @@ def _ghost_job_info(job: dict) -> dict:
 
             days_old = (_gdt.today() - _gdt.fromisoformat(date_str[:10])).days
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     desc_lower = job.get("description", "").lower()
     pipeline_flags = [label for phrase, label in _PIPELINE_PHRASES if phrase in desc_lower]
     return {
@@ -652,7 +653,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 else:
                     _timing_html = f"<span style='font-size:10.5px;font-weight:700;color:#ef4444'>🔴 {_days_old}d old</span>"
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
         # ── Salary transparency flag ─────────────────────────────────
         _trans_html = ""

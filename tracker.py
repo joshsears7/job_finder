@@ -1,3 +1,4 @@
+import logging
 import os
 import threading
 from datetime import datetime
@@ -191,7 +192,7 @@ def save_job(job, score=0, resume_version=None, *, user_id: int):
 
             _a.track("application_added", user_id=user_id, meta=job.get("title", ""))
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     return inserted
 
 
@@ -359,7 +360,7 @@ def _migrate_vault_from_json():
         conn.close()
         os.rename(json_path, json_path + ".migrated")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
 
 def save_vault_version(name: str, text: str, score: int, date_saved: str = None, *, user_id: int):

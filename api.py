@@ -5,6 +5,7 @@ FastAPI layer exposing resume scoring, job matching, and analytics.
 Run standalone: uvicorn api:app --host 0.0.0.0 --port 8000 --reload
 """
 
+import logging
 import os
 import threading
 import time
@@ -293,7 +294,7 @@ def metrics():
             lines.append(f'careeriq_applications_total{{status="{status}"}} {count}')
         lines.append(f"careeriq_applications_total_all {sum(counts.values())}")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     # Analytics event counts
     try:
@@ -301,14 +302,14 @@ def metrics():
         for key, val in stats.items():
             lines.append(f"careeriq_event_{key}_total {val}")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     # Vector store job count
     try:
         vs_stats = vs.store_stats()
         lines.append(f"careeriq_jobs_indexed {vs_stats.get('jobs_indexed', 0)}")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     # Eval engine quality summary
     try:
@@ -318,7 +319,7 @@ def metrics():
         lines.append(f"careeriq_eval_outputs_total {ev_sum.get('total', 0)}")
         lines.append(f"careeriq_eval_avg_quality {ev_sum.get('avg_overall', 0)}")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     # A/B test counts
     try:
@@ -328,7 +329,7 @@ def metrics():
         lines.append(f"careeriq_ab_versions_total {ab['versions']}")
         lines.append(f"careeriq_ab_applications_total {ab['applications']}")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     lines.append(f"careeriq_api_uptime_ts {int(_time.time())}")
 

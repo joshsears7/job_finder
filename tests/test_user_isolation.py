@@ -33,6 +33,13 @@ def test_vault_isolated_and_same_name_allowed(tmp_db):
 def test_legacy_vault_schema_migrated(tmp_path, monkeypatch):
     import sqlite3
 
+    import db
+
+    if db.IS_POSTGRES:
+        pytest.skip(
+            "SQLite table-rebuild migration; Postgres path covered by the live PG migration run"
+        )
+
     import tracker as tr
 
     db_path = tmp_path / "legacy.db"

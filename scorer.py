@@ -1,3 +1,4 @@
+import logging
 import re
 
 from resume_parser import COMMON_SKILLS
@@ -365,7 +366,7 @@ def ghost_score(job: dict) -> tuple:
 
             days_old = (_d.today() - _d.fromisoformat(date_str[:10])).days
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     if days_old is not None:
         if days_old > 60:

@@ -49,7 +49,10 @@ def test_unknown_emails_not_recorded(tmp_auth):
     for _ in range(10):
         tmp_auth.login("ghost@b.co", "whatever1", source="x")
     conn = tmp_auth._conn()
-    assert conn.execute("SELECT COUNT(*) FROM login_failures").fetchone()[0] == 0
+    try:
+        assert dict(conn.execute("SELECT COUNT(*) AS n FROM login_failures").fetchone())["n"] == 0
+    finally:
+        conn.close()
 
 
 def test_parallel_guesses_cannot_race_past_limit(tmp_auth):
@@ -59,7 +62,10 @@ def test_parallel_guesses_cannot_race_past_limit(tmp_auth):
     with ThreadPoolExecutor(max_workers=20) as ex:
         list(ex.map(lambda _: tmp_auth.login("r@b.co", "wrong-guess", source="a"), range(20)))
     conn = tmp_auth._conn()
-    assert conn.execute("SELECT COUNT(*) FROM login_failures").fetchone()[0] == 5
+    try:
+        assert dict(conn.execute("SELECT COUNT(*) AS n FROM login_failures").fetchone())["n"] == 5
+    finally:
+        conn.close()
 
 
 def test_registration_limited_server_side(tmp_auth, monkeypatch):
@@ -114,7 +120,15 @@ def test_blocked_call_is_not_counted(tmp_analytics):
     for _ in range(5):
         tmp_analytics.consume_quota([("global", 100), ("u:1", 1)])
     conn = tmp_analytics._conn()
-    assert conn.execute("SELECT calls FROM ai_quota WHERE bucket='global'").fetchone()[0] == 1
+    try:
+        assert (
+            dict(conn.execute("SELECT calls FROM ai_quota WHERE bucket='global'").fetchone())[
+                "calls"
+            ]
+            == 1
+        )
+    finally:
+        conn.close()
 
 
 @pytest.mark.parametrize(

@@ -5,6 +5,7 @@ LinkedIn profile optimization.
 Uses Claude API when ANTHROPIC_API_KEY is set; falls back to local templates.
 """
 
+import logging
 import re
 
 from claude_ai import generate_about_claude, generate_cold_dm_claude, generate_headlines_claude
@@ -771,7 +772,7 @@ def skills_to_add(profile: dict, target_role: str = "", job_description: str = "
             ]
             missing = jd_unique + missing
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     return missing[:8]
 

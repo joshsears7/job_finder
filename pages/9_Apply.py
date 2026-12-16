@@ -1,3 +1,5 @@
+import logging
+
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -290,7 +292,7 @@ if pkg_ats:
                 for flag in ev.get("flags", []):
                     st.caption(f"⚠ {flag}")
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
         try:
             from pdf_export import cover_letter_pdf
@@ -309,7 +311,7 @@ if pkg_ats:
                 use_container_width=True,
             )
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     # ── Targeted Bullets ──────────────────────────────────────────
     if pkg_bullets:
@@ -418,7 +420,7 @@ if pkg_ats:
             if _app_url.startswith("http"):
                 st.link_button("Apply Now ↗", _app_url, use_container_width=True)
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
     # Track as applied — works for both pre-saved and freshly-generated packages
     _app_id_str = str(pkg_job.get("id", ""))
@@ -436,7 +438,7 @@ if pkg_ats:
                     )
                     st.rerun()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     elif _app_id_str and _app_id_str != "manual":
         # Job came from a live search — save it first, then mark applied
         if st.button("Save & Mark as Applied", key="save_mark_applied"):

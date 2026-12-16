@@ -1,3 +1,4 @@
+import logging
 import os
 import random
 import re
@@ -77,7 +78,7 @@ if not profile:
 
                     _ps.set_resume_text(text, user_id=st.session_state.get("active_user_id", 1))
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).warning("suppressed error", exc_info=True)
                 for k in [
                     "dashboard_jobs",
                     "cover_letter",

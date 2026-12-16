@@ -146,3 +146,39 @@ def all_stores(tmp_path, monkeypatch):
     auth._init()
     auth._init_throttle_tables()
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def _postgres_clean_slate():
+    """When DATABASE_URL points at Postgres (CI job), every test starts from an empty schema."""
+    import db
+
+    if not db.IS_POSTGRES:
+        yield
+        return
+    conn = db.connect()
+    # A connection a previous test left open would block DROP SCHEMA forever; end it loudly.
+    conn.execute(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+    )
+    conn.execute("SET lock_timeout = '10s'")
+    conn.execute("DROP SCHEMA public CASCADE")
+    conn.execute("CREATE SCHEMA public")
+    conn.commit()
+    conn.close()
+    import analytics
+    import auth
+    import eval_engine
+    import profile_store
+    import tracker
+
+    tracker.init_db()
+    tracker._init_contacts()
+    tracker._init_resume_vault()
+    profile_store.init_profiles()
+    analytics._init()
+    eval_engine._init()
+    auth._init()
+    auth._init_throttle_tables()
+    yield

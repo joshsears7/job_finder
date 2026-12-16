@@ -9,6 +9,7 @@ Sources:
   3. Jobicy aggregate skill counts from live job listings
 """
 
+import logging
 import os
 import re
 import time
@@ -88,7 +89,7 @@ def get_hn_hiring_thread():
         if hits:
             return hits[0].get("objectID"), hits[0].get("title", "")
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     return None, None
 
 

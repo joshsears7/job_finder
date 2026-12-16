@@ -8,6 +8,7 @@ Works with SQLite locally and PostgreSQL on cloud (via db.py).
 
 import hashlib
 import hmac
+import logging
 import os
 import threading
 from datetime import UTC, datetime, timedelta
@@ -405,7 +406,7 @@ def ensure_demo_user() -> dict:
 
             demo_seed.seed(row["id"])
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
         return {"ok": True, "user_id": row["id"], "name": row["name"]}
     user_id = db.insert_returning(
         conn,
@@ -419,7 +420,7 @@ def ensure_demo_user() -> dict:
 
         demo_seed.seed(user_id)
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     return {"ok": True, "user_id": user_id, "name": "Alex Rivera"}
 
 

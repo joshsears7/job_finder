@@ -988,7 +988,7 @@ def _parse_json_response(text) -> dict:
         try:
             return json.loads(m.group())
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     return {}
 
 

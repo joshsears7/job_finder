@@ -116,7 +116,7 @@ def send_notification(title: str, message: str, subtitle: str = ""):
         )
         subprocess.run(["osascript", "-e", script], timeout=5, capture_output=True)
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
 
 def _score_job_fast(

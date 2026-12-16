@@ -1,3 +1,5 @@
+import logging
+
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -259,7 +261,7 @@ with tab_about:
                 for flag in ev.get("flags", []):
                     st.caption(f"⚠ {flag}")
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
         with col_bullets:
             st.caption(

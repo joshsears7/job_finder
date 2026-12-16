@@ -4,6 +4,7 @@ Uses PostgreSQL (Neon/Supabase via DATABASE_URL env var) on cloud, SQLite locall
 All database files import from here to get the right connection and helpers.
 """
 
+import logging
 import os
 import re
 import sqlite3
@@ -112,7 +113,7 @@ class _PGConn:
             try:
                 self.rollback()
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("suppressed error", exc_info=True)
         else:
             self.commit()
         self.close()
@@ -177,4 +178,4 @@ def add_column_if_missing(conn, table: str, column: str, definition: str):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
             conn.commit()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)

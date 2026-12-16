@@ -6,6 +6,7 @@ CareerIQ pages. Import from here rather than app.py.
 """
 
 import html as _html
+import logging
 
 import streamlit as st
 import streamlit.components.v1 as components
@@ -51,7 +52,7 @@ def _save_vault(vault: dict):
                 user_id=st.session_state.get("active_user_id", 1),
             )
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
 
 # ── Today's action items ──────────────────────────────────────────
@@ -93,7 +94,7 @@ def _todays_tasks(apps=None, contacts=None):
                             )
                         )
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).warning("suppressed error", exc_info=True)
             elif a["status"] == "interview":
                 tasks.append(
                     (
@@ -112,7 +113,7 @@ def _todays_tasks(apps=None, contacts=None):
                     )
                 )
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
     return tasks[:8]
 
 

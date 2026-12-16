@@ -1,3 +1,5 @@
+import logging
+
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -114,7 +116,7 @@ with tab_qs:
                 use_container_width=True,
             )
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
         type_order = ["Technical", "Role-Specific", "Behavioral", "Situational", "Closing"]
         grouped = {}
         for q in qs:
@@ -287,7 +289,7 @@ with tab_star:
                         user_id=st.session_state.get("active_user_id", 1),
                     )
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).warning("suppressed error", exc_info=True)
                 st.success(f"Story saved: '{story_title}'")
                 st.rerun()
             else:
@@ -307,7 +309,7 @@ with tab_star:
                 use_container_width=True,
             )
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
         st.markdown(
             f"<div class='section-tag' style='margin-top:16px'>Your Stories ({len(stories)})</div>",
             unsafe_allow_html=True,
@@ -337,7 +339,7 @@ with tab_star:
                             user_id=st.session_state.get("active_user_id", 1),
                         )
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).warning("suppressed error", exc_info=True)
                     st.rerun()
     else:
         st.markdown(

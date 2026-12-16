@@ -3,6 +3,8 @@
 Internal stats page showing real platform usage and background scanner history.
 """
 
+import logging
+
 import streamlit as st
 
 import analytics
@@ -112,7 +114,7 @@ with tab_scanner:
             st.markdown("<div class='section-tag'>Jobs Found per Run</div>", unsafe_allow_html=True)
             st.bar_chart(df.set_index("Run Date")[["Jobs Found", "Auto-Saved"]], height=220)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
         # Run table
         st.markdown(
@@ -173,7 +175,7 @@ with tab_pipeline:
             )
             st.bar_chart(df_funnel.set_index("Stage"), height=200)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
         # Response rate
         applied_count = sum(counts.get(s, 0) for s in ["applied", "interview", "offer", "rejected"])

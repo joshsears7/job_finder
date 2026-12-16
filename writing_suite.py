@@ -11,6 +11,7 @@ Covers:
   and a universal custom-prompt handler.
 """
 
+import logging
 import re
 
 # ── Shared helpers ───────────────────────────────────────────────
@@ -494,7 +495,7 @@ def generate(prompt_type, profile, job=None, extra_context=""):
 
             _a.track("cover_letter_gen", meta=prompt_type)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
         return title, claude_result
 
     # Template fallback

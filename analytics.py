@@ -5,6 +5,7 @@ Lightweight usage analytics. Works with SQLite locally and PostgreSQL on cloud.
 """
 
 import datetime
+import logging
 import threading
 from pathlib import Path
 
@@ -45,11 +46,53 @@ def _init():
         )
     """,
     )
+    db.create_table(
+        conn,
+        """
+        CREATE TABLE IF NOT EXISTS ai_usage (
+            user_id INTEGER NOT NULL,
+            day     TEXT    NOT NULL,
+            calls   INTEGER DEFAULT 0,
+            PRIMARY KEY (user_id, day)
+        )
+    """,
+    )
     conn.commit()
     conn.close()
 
 
 _init()
+
+# user_id 0 is the platform-wide bucket; it caps total spend even if someone opens many accounts.
+_GLOBAL_BUCKET = 0
+
+
+def consume_ai_call(user_id: int, user_limit: int, global_limit: int) -> str | None:
+    """Count one Claude call against today's quotas. Returns None if allowed, else the reason."""
+    today = datetime.date.today().isoformat()
+    with _lock:
+        conn = _conn()
+        try:
+            counts = {}
+            for uid in (user_id, _GLOBAL_BUCKET):
+                row = conn.execute(
+                    f"SELECT calls FROM ai_usage WHERE user_id={db.P} AND day={db.P}", (uid, today)
+                ).fetchone()
+                counts[uid] = dict(row)["calls"] if row else 0
+            if counts[_GLOBAL_BUCKET] >= global_limit:
+                return "global"
+            if counts[user_id] >= user_limit:
+                return "user"
+            for uid in (user_id, _GLOBAL_BUCKET):
+                conn.execute(
+                    f"""INSERT INTO ai_usage (user_id, day, calls) VALUES ({db.P},{db.P},1)
+                        ON CONFLICT(user_id, day) DO UPDATE SET calls = ai_usage.calls + 1""",
+                    (uid, today),
+                )
+            conn.commit()
+            return None
+        finally:
+            conn.close()
 
 
 def _session_user_id() -> int:
@@ -80,7 +123,9 @@ def track(event: str, user_id: int | None = None, meta: str = ""):
             conn.commit()
             conn.close()
     except Exception:
-        pass
+        # Never break the caller, but don't hide it either: this swallowed a Postgres-only
+        # syntax error that silently dropped every event.
+        logging.getLogger(__name__).exception("analytics.track failed for %s", event)
 
 
 def _bump_daily(conn, event: str):
@@ -101,7 +146,7 @@ def _bump_daily(conn, event: str):
     conn.execute(
         f"""
         INSERT INTO daily_stats (date, {col}) VALUES ({db.P}, 1)
-        ON CONFLICT(date) DO UPDATE SET {col} = {col} + 1
+        ON CONFLICT(date) DO UPDATE SET {col} = daily_stats.{col} + 1
     """,
         (today,),
     )
@@ -129,7 +174,7 @@ def get_stats(user_id: int | None = None) -> dict:
                 ).fetchone()
                 out[key] = dict(row).get("cnt", 0) if row else 0
             row = conn.execute(
-                f"SELECT COUNT(DISTINCT substr(ts, 1, 10)) AS cnt FROM events WHERE user_id={db.P}",
+                f"SELECT COUNT(DISTINCT substr(CAST(ts AS TEXT), 1, 10)) AS cnt FROM events WHERE user_id={db.P}",
                 (user_id,),
             ).fetchone()
             conn.close()

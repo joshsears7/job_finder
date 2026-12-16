@@ -50,3 +50,4 @@ env/
 chroma_db/
 *.pickle
 scanner_state.json
+job_alerts_config_*.json

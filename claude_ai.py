@@ -5,6 +5,7 @@ Claude-powered generation for cover letters, LinkedIn sections, and cold DMs.
 Falls back gracefully if ANTHROPIC_API_KEY is not set or anthropic is not installed.
 """
 
+import logging
 import os
 import re
 import time
@@ -13,6 +14,7 @@ _client = None
 
 # Last error from _call_claude — readable by callers for user-facing messages
 _last_error: str = ""
+_log = logging.getLogger(__name__)
 
 # Model constants — override via env vars to avoid touching code on model upgrades
 _HAIKU = os.getenv("CLAUDE_MODEL_HAIKU", "claude-haiku-4-5")
@@ -64,6 +66,51 @@ def _get_client():
     return _client
 
 
+_SESSION_LIMIT = int(os.getenv("AI_SESSION_LIMIT", "30"))
+_USER_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_PER_USER", "60"))
+_DEMO_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_DEMO", "100"))
+_GLOBAL_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_GLOBAL", "1500"))
+
+
+def _ai_quota_block() -> str | None:
+    """Return a user-facing reason if this Claude call must be refused, else None.
+
+    The public deployment lets anyone (including no-sign-up demo visitors) trigger paid API
+    calls, so every web-session call is metered. Calls outside a Streamlit session (MCP server,
+    local scripts, scanner) are the owner's own and are not capped.
+    """
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx() is None:
+            return None
+        import streamlit as st
+    except Exception:
+        return None
+    import analytics
+
+    used = st.session_state.get("_ai_calls", 0)
+    if used >= _SESSION_LIMIT:
+        return "AI limit for this session reached — refresh later or sign in to your own account."
+    st.session_state["_ai_calls"] = used + 1
+    uid = int(st.session_state.get("active_user_id", 1))
+    limit = _DEMO_DAILY_LIMIT if st.session_state.get("is_demo_user") else _USER_DAILY_LIMIT
+    try:
+        reason = analytics.consume_ai_call(uid, limit, _GLOBAL_DAILY_LIMIT)
+    except Exception:
+        _log.exception("AI quota check failed — refusing call")
+        return "AI features are temporarily unavailable."
+    if reason == "global":
+        return "AI features have hit today's platform limit — please try again tomorrow."
+    if reason == "user":
+        if st.session_state.get("is_demo_user"):
+            return (
+                "The shared demo has used today's AI allowance — create a free account to continue."
+            )
+        return "You've reached today's AI limit for your account — it resets at midnight."
+    return None
+
+
 def claude_available() -> bool:
     return _get_client() is not None
 
@@ -86,6 +133,10 @@ def _call_claude(
     client = _get_client()
     if client is None:
         _last_error = "ANTHROPIC_API_KEY not set — Claude features are unavailable."
+        return None
+    blocked = _ai_quota_block()
+    if blocked:
+        _last_error = blocked
         return None
 
     _model = model or _HAIKU
@@ -135,6 +186,11 @@ def _stream_claude(system: str, user: str, max_tokens: int = 2048, model: str = 
     if client is None:
         _last_error = "ANTHROPIC_API_KEY not set — Claude features are unavailable."
         yield "⚠ Claude API not available — add ANTHROPIC_API_KEY to .env"
+        return
+    blocked = _ai_quota_block()
+    if blocked:
+        _last_error = blocked
+        yield f"⚠ {blocked}"
         return
     try:
         with client.messages.stream(
@@ -430,7 +486,9 @@ def generate_followup_claude(
     candidate_name = _sanitize(candidate_name, 80)
     resume_snippet = _sanitize(resume_text, 800)
     name_line = f"Candidate name: {candidate_name}" if candidate_name else ""
-    resume_line = f"\nResume context (for tone and skills):\n{resume_snippet}" if resume_snippet else ""
+    resume_line = (
+        f"\nResume context (for tone and skills):\n{resume_snippet}" if resume_snippet else ""
+    )
     system = (
         "You are a career coach writing a concise, genuine follow-up email. "
         "No buzzwords, no flattery. Sound like a real professional, not a template."
@@ -445,7 +503,7 @@ Date applied: {date_applied}
 Rules:
 - 3 short paragraphs: restate interest + brief value prop, ask for status update, polite close
 - Specific to the role and company — not generic
-- Sign off with {candidate_name or '[Your Name]'}
+- Sign off with {candidate_name or "[Your Name]"}
 - No subject line, just the body
 - Under 150 words"""
     return _call_claude(system, user, max_tokens=300)

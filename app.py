@@ -112,11 +112,17 @@ def _auth_gate():
         with tab_reg:
             name = st.text_input("Full Name", key="reg_name")
             email = st.text_input("Email", key="reg_email")
-            pwd = st.text_input("Password (6+ chars)", type="password", key="reg_pwd")
+            pwd = st.text_input("Password (8+ chars)", type="password", key="reg_pwd")
             if st.button(
                 "Create Account", use_container_width=True, type="primary", key="register_btn"
             ):
-                res = _auth.register(email, name, pwd)
+                # Each account gets its own AI allowance, so cap account creation per session.
+                _n_reg = st.session_state.get("_registrations", 0)
+                if _n_reg >= 2:
+                    res = {"ok": False, "error": "Too many accounts created from this session."}
+                else:
+                    st.session_state["_registrations"] = _n_reg + 1
+                    res = _auth.register(email, name, pwd)
                 if res["ok"]:
                     st.session_state["auth_user_id"] = res["user_id"]
                     st.session_state["auth_user_name"] = res["name"]

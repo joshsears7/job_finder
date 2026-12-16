@@ -856,7 +856,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
             st.markdown(
                 f"<div class='card-slate' style='margin-bottom:6px;border-left:4px solid #7c3aed'>"
                 f"<div style='font-size:11px;font-weight:700;color:#7c3aed;margin-bottom:6px'>🎯 YOUR HONEST FIT — {xe(j['title'])} @ {xe(j['company'])}</div>"
-                f"<div style='font-size:13px;color:#cbd5e1;line-height:1.6;white-space:pre-line'>{fit_result}</div>"
+                f"<div style='font-size:13px;color:#cbd5e1;line-height:1.6;white-space:pre-line'>{xe(fit_result)}</div>"
                 f"</div>",
                 unsafe_allow_html=True,
             )
@@ -953,8 +953,8 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 f"<div class='card-slate' style='margin-bottom:6px'>"
                 f"<div style='font-weight:700;font-size:14px;margin-bottom:6px'>🏢 {xe(co_name)}</div>"
                 + (
-                    f"<div style='font-size:12px;color:#475569;margin-bottom:8px'><i>{co_data['description']}</i></div>"
-                    f"<div style='font-size:13px;color:#cbd5e1;line-height:1.55'>{co_data['summary']}</div>"
+                    f"<div style='font-size:12px;color:#475569;margin-bottom:8px'><i>{xe(co_data['description'])}</i></div>"
+                    f"<div style='font-size:13px;color:#cbd5e1;line-height:1.55'>{xe(co_data['summary'])}</div>"
                     if co_data
                     else "<div style='font-size:12px;color:#94a3b8'>No Wikipedia entry found for this company.</div>"
                 )
@@ -963,7 +963,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 f"<a href='https://www.linkedin.com/company/{co_encoded}' target='_blank' style='color:#2563eb'>LinkedIn ↗</a>"
                 f"<a href='https://news.google.com/search?q={co_encoded}' target='_blank' style='color:#2563eb'>News ↗</a>"
                 + (
-                    f"<a href='{co_data['wiki_url']}' target='_blank' style='color:#2563eb'>Wikipedia ↗</a>"
+                    f"<a href='{xe(co_data['wiki_url'])}' target='_blank' style='color:#2563eb'>Wikipedia ↗</a>"
                     if co_data and co_data.get("wiki_url")
                     else ""
                 )
@@ -1178,7 +1178,7 @@ if "jobs" in st.session_state and st.session_state.jobs:
         st.markdown(
             f"<div class='pkg-banner'>"
             f"<div><div style='color:#fff;font-weight:900;font-size:1.1rem'>📦 Apply Package</div>"
-            f"<div style='color:#93c5fd;font-size:13px'>{pkg_job['title']} @ {pkg_job['company']} · {pkg_job.get('location', '')}</div></div>"
+            f"<div style='color:#93c5fd;font-size:13px'>{xe(pkg_job['title'])} @ {xe(pkg_job['company'])} · {xe(pkg_job.get('location', ''))}</div></div>"
             f"<div style='color:#bfdbfe;font-size:12px'>Generate everything you need for this application below</div>"
             f"</div>",
             unsafe_allow_html=True,

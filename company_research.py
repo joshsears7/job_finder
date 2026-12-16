@@ -157,6 +157,41 @@ def fetch_hn_mentions(company: str, max_results: int = 5) -> list[dict]:
 # ── Tech stack signals via BuiltWith-style header scraping ─────────
 
 
+def _is_public_url(url: str) -> bool:
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_multicast:
+            return False
+    return True
+
+
+def _safe_get(url: str, max_hops: int = 3):
+    # The website field is user input fetched server-side: refuse private/loopback/link-local
+    # targets (cloud metadata, localhost services) and re-check every redirect hop.
+    from urllib.parse import urljoin
+
+    for _ in range(max_hops + 1):
+        if not _is_public_url(url):
+            return None
+        r = requests.get(url, headers=_HEADERS, timeout=10, allow_redirects=False)
+        if r.is_redirect and r.headers.get("location"):
+            url = urljoin(url, r.headers["location"])
+            continue
+        return r
+    return None
+
+
 def fetch_tech_signals(company_website: str) -> list[str]:
     """Detect tech signals from a company's public website headers and HTML."""
 
@@ -167,7 +202,9 @@ def fetch_tech_signals(company_website: str) -> list[str]:
             company_website if company_website.startswith("http") else f"https://{company_website}"
         )
         try:
-            r = requests.get(url, headers=_HEADERS, timeout=10, allow_redirects=True)
+            r = _safe_get(url)
+            if r is None:
+                return []
             signals = set()
             # Response headers
             headers = {k.lower(): v.lower() for k, v in r.headers.items()}
@@ -295,7 +332,7 @@ def synthesize_dossier(
     """
     import json
 
-    from claude_ai import _get_client, _sanitize
+    from claude_ai import _ai_quota_block, _get_client, _sanitize
 
     resume_ctx = _sanitize(resume_text, 1500)
     company_s = _sanitize(company, 100)
@@ -333,9 +370,10 @@ def synthesize_dossier(
     )
 
     client = _get_client()
-    if client is None:
+    blocked = _ai_quota_block() if client is not None else None
+    if client is None or blocked:
         return {
-            "summary": "Claude API not available — add ANTHROPIC_API_KEY to .env",
+            "summary": blocked or "Claude API not available — add ANTHROPIC_API_KEY to .env",
             "culture_read": "",
             "why_apply": "",
             "red_flags": [],

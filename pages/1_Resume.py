@@ -435,7 +435,7 @@ with tab_bullets:
                 issues_html = "".join(
                     f"<div style='display:flex;align-items:flex-start;gap:6px;margin-bottom:5px'>"
                     f"<span style='color:#ef4444;font-size:12px;line-height:1.6;flex-shrink:0'>⚠</span>"
-                    f"<span style='font-size:12.5px;color:#fca5a5;line-height:1.6'>{i}</span>"
+                    f"<span style='font-size:12.5px;color:#fca5a5;line-height:1.6'>{xe(i)}</span>"
                     f"</div>"
                     for i in b["issues"]
                 )
@@ -445,7 +445,7 @@ with tab_bullets:
                     f"<div style='display:flex;align-items:flex-start;gap:10px;margin-bottom:10px'>"
                     f"<div style='background:{bg};color:#fff;border-radius:6px;padding:3px 9px;"
                     f"font-size:12px;font-weight:800;white-space:nowrap;flex-shrink:0'>{b['score']}% {grade_l}</div>"
-                    f"<div style='font-size:13px;color:#cbd5e1;font-style:italic;line-height:1.5'>\"{b['text'][:150]}{'…' if len(b['text']) > 150 else ''}\"</div>"
+                    f"<div style='font-size:13px;color:#cbd5e1;font-style:italic;line-height:1.5'>\"{xe(b['text'][:150])}{'…' if len(b['text']) > 150 else ''}\"</div>"
                     f"</div>"
                     f"<div style='background:#1a0a0a;border-radius:6px;padding:8px 10px;margin-bottom:8px'>"
                     f"{issues_html}"
@@ -479,8 +479,8 @@ with tab_bullets:
                             f"<div style='background:#1a1040;border:1px solid #4c1d95;border-left:3px solid #7c3aed;"
                             f"border-radius:6px;padding:8px 12px;margin-bottom:6px'>"
                             f"<div style='font-size:10px;font-weight:700;color:#a78bfa;text-transform:uppercase;"
-                            f"letter-spacing:.06em;margin-bottom:3px'>{_rw_label}</div>"
-                            f"<div style='font-size:13px;color:#e2e8f0'>{_rw_text}</div>"
+                            f"letter-spacing:.06em;margin-bottom:3px'>{xe(_rw_label)}</div>"
+                            f"<div style='font-size:13px;color:#e2e8f0'>{xe(_rw_text)}</div>"
                             f"</div>",
                             unsafe_allow_html=True,
                         )
@@ -498,7 +498,7 @@ with tab_bullets:
                     st.markdown(
                         f"<div style='padding:6px 0;font-size:13px;color:#065f46;border-bottom:1px solid #dcfce7'>"
                         f"<span style='font-weight:700;color:#059669'>{b['score']}%</span>"
-                        f"&nbsp;&nbsp;{b['text']}</div>",
+                        f"&nbsp;&nbsp;{xe(b['text'])}</div>",
                         unsafe_allow_html=True,
                     )
 

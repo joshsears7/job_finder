@@ -75,6 +75,35 @@ def _init():
 
 _init()
 
+_MAX_FAILURES = 5
+_LOCKOUT_MINUTES = 15
+
+
+def _init_login_failures():
+    with _conn() as c:
+        db.create_table(
+            c,
+            """
+            CREATE TABLE IF NOT EXISTS login_failures (
+                id    INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                ts    TEXT NOT NULL
+            )
+        """,
+        )
+
+
+_init_login_failures()
+
+
+def _recent_failures(conn, email: str) -> int:
+    cutoff = (datetime.now(UTC) - timedelta(minutes=_LOCKOUT_MINUTES)).isoformat()
+    row = conn.execute(
+        f"SELECT COUNT(*) AS cnt FROM login_failures WHERE email={db.P} AND ts >= {db.P}",
+        (email, cutoff),
+    ).fetchone()
+    return dict(row)["cnt"] if row else 0
+
 
 def _hash_bcrypt(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
@@ -93,8 +122,10 @@ def register(email: str, name: str, password: str) -> dict:
     email = email.strip().lower()
     if not email or not password or not name:
         return {"ok": False, "error": "All fields required."}
-    if len(password) < 6:
-        return {"ok": False, "error": "Password must be at least 6 characters."}
+    if len(password) < 8:
+        return {"ok": False, "error": "Password must be at least 8 characters."}
+    if "@" not in email or len(email) > 254 or len(name) > 100:
+        return {"ok": False, "error": "Enter a valid email and name."}
     conn = _conn()
     try:
         user_id = db.insert_returning(
@@ -118,16 +149,27 @@ def login(email: str, password: str) -> dict:
     email = email.strip().lower()
     conn = _conn()
     try:
+        # Checked before bcrypt so a locked account also stops costing CPU per guess.
+        if _recent_failures(conn, email) >= _MAX_FAILURES:
+            return {
+                "ok": False,
+                "error": f"Too many failed attempts — try again in {_LOCKOUT_MINUTES} minutes.",
+            }
         row = conn.execute(
             f"SELECT id, name, pwd_hash, salt FROM users WHERE email={db.P}", (email,)
         ).fetchone()
+        row = dict(row) if row else None
+        if not row or not _verify(password, row["pwd_hash"], row["salt"]):
+            conn.execute(
+                f"INSERT INTO login_failures (email, ts) VALUES ({db.P},{db.P})",
+                (email, datetime.now(UTC).isoformat()),
+            )
+            conn.commit()
+            return {"ok": False, "error": "Invalid email or password."}
+        conn.execute(f"DELETE FROM login_failures WHERE email={db.P}", (email,))
+        conn.commit()
     finally:
         conn.close()
-    if not row:
-        return {"ok": False, "error": "Invalid email or password."}
-    row = dict(row)
-    if not _verify(password, row["pwd_hash"], row["salt"]):
-        return {"ok": False, "error": "Invalid email or password."}
     return {"ok": True, "user_id": row["id"], "name": row["name"]}
 
 

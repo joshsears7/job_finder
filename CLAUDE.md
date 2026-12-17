@@ -112,5 +112,12 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
   `guest._STORES`/`purge_user_data`; `tests/test_guest.py` fails if any table with `user_id` keeps rows.
 - Chroma (`vector_store.py`) is single-process: each process role uses its own dir via `CAREERIQ_CHROMA_DIR`
   (app `chroma_db/`, scanner `chroma_db_scanner/`, tests a temp dir). Never point two processes at one dir.
+- Every per-user store goes through db.py (Postgres in the cloud). Streamlit Cloud wipes local files on
+  restart, so never keep user data in a local file or SQLite-only module.
+- New stores: add to `guest._STORES` and `guest._ensure_stores()`; export, account deletion and guest
+  cleanup all walk that list.
+- Profile writers must create the row (`_ensure_row`); an UPDATE-only write silently loses data.
+- Watched companies come from public Greenhouse/Lever/Ashby feeds (`job_fetcher.fetch_company_jobs`), max 15.
+- Admin-only UI is keyed on `ADMIN_USER_IDS` (ids, never emails).
 - No `except Exception: pass`: log it (`logging.getLogger(__name__).warning(..., exc_info=True)`) or catch the
   specific expected exception.

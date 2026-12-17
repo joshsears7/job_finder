@@ -541,7 +541,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
             except Exception as e:
                 log.warning(f"Fetch error for {role}/{city}: {e}")
 
-    companies = [c for c in profile.get("target_companies", []) if c.strip()]
+    companies = [c for c in profile.get("target_companies", []) if c.strip()][:15]
     if companies:
         from job_fetcher import fetch_company_jobs
 

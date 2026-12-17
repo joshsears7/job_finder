@@ -9,6 +9,7 @@ load_dotenv()
 import tracker
 from job_fetcher import (
     CITY_PRESETS,
+    MAX_COMPANIES,
     fetch_jobs,
     fetch_jobs_multicity,
     get_fetch_warnings,
@@ -481,6 +482,9 @@ with st.form("search_form"):
     )
     submitted = st.form_submit_button("Search Jobs", type="primary", use_container_width=True)
 companies = [c.strip() for c in companies_text.splitlines() if c.strip()]
+if len(companies) > MAX_COMPANIES:
+    st.caption(f"Watching the first {MAX_COMPANIES} companies.")
+    companies = companies[:MAX_COMPANIES]
 
 if submitted:
     jobs = []

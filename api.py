@@ -115,6 +115,8 @@ def _current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer))
         raise HTTPException(status_code=401, detail="Token expired — please log in again") from err
     except _pyjwt.PyJWTError as err:
         raise HTTPException(status_code=401, detail="Invalid token") from err
+    if not _auth.token_still_valid(payload):
+        raise HTTPException(status_code=401, detail="Session expired — please log in again")
     try:
         return _AuthUser(user_id=int(payload["sub"]), name=payload.get("name", ""))
     except (KeyError, ValueError) as err:

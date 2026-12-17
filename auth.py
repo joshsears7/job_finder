@@ -34,14 +34,38 @@ def _jwt_secret() -> str:
     return secret
 
 
+def _pwd_fingerprint(user_id: int) -> str | None:
+    conn = _conn()
+    try:
+        row = conn.execute(f"SELECT pwd_hash FROM users WHERE id={db.P}", (user_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return None
+    import hashlib
+
+    return hashlib.sha256(dict(row)["pwd_hash"].encode()).hexdigest()[:16]
+
+
 def create_token(user_id: int, name: str) -> str:
-    """Issue a signed JWT valid for 7 days."""
+    """Issue a signed JWT valid for 7 days, bound to the current password: changing the
+    password (or deleting the account) invalidates every token issued before it."""
     payload = {
         "sub": str(user_id),
         "name": name,
+        "pv": _pwd_fingerprint(user_id),
         "exp": datetime.now(UTC) + timedelta(days=_JWT_TTL_DAYS),
     }
     return jwt.encode(payload, _jwt_secret(), algorithm=_JWT_ALGORITHM)
+
+
+def token_still_valid(payload: dict) -> bool:
+    try:
+        uid = int(payload["sub"])
+    except (KeyError, ValueError):
+        return False
+    current = _pwd_fingerprint(uid)
+    return current is not None and payload.get("pv") == current
 
 
 def decode_token(token: str) -> dict:
@@ -506,9 +530,9 @@ def registration_sources(hours: int = 24) -> dict:
 
 
 def is_admin(user_id: int) -> bool:
-    u = get_user(user_id)
-    admins = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
-    return bool(u) and u["email"].lower() in admins
+    # By id, not email: an email that hasn't registered yet could be claimed by anyone.
+    ids = {x.strip() for x in os.getenv("ADMIN_USER_IDS", "").split(",") if x.strip()}
+    return str(user_id) in ids
 
 
 def get_user(user_id: int) -> dict | None:

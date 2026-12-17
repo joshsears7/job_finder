@@ -479,6 +479,8 @@ def says_no_sponsorship(job: dict) -> bool:
 # user can follow specific employers regardless of city or whether a paid job API is configured.
 
 _BOARD_CACHE: dict[str, tuple[str, str] | None] = {}
+_BOARD_CACHE_MAX = 2000
+MAX_COMPANIES = 15  # each unknown name costs up to 9 outbound lookups
 _BOARD_TIMEOUT = 15
 
 
@@ -591,6 +593,8 @@ def resolve_board(company: str) -> tuple[str, str] | None:
                 continue
         if found:
             break
+    if len(_BOARD_CACHE) >= _BOARD_CACHE_MAX:
+        _BOARD_CACHE.pop(next(iter(_BOARD_CACHE)))
     _BOARD_CACHE[key] = found
     return found
 
@@ -641,7 +645,7 @@ def fetch_company_jobs(
         return out
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(_one, [c for c in companies if c.strip()][:15]))
+        results = list(pool.map(_one, [c for c in companies if c.strip()][:MAX_COMPANIES]))
     return [j for batch in results for j in batch]
 
 

@@ -215,3 +215,62 @@ def test_convert_respects_global_signup_cap(all_stores, monkeypatch):
     auth.register("first@x.co", "F", "longenough1", source="r1")
     uid = _new_guest("g")
     assert not auth.convert_guest(uid, "second@x.co", "S", "longenough1", source="r2")["ok"]
+
+
+def test_delete_account_removes_everything_and_only_that_user(all_stores):
+    import ab_testing
+    import auth
+    import guest
+    import job_alerts
+    import tracker
+
+    me = auth.register("me@x.co", "Me", "longenough1", source="r")["user_id"]
+    other = auth.register("other@x.co", "O", "longenough1", source="r2")["user_id"]
+    for uid in (me, other):
+        tracker.save_job({**SAMPLE_JOB, "id": f"j{uid}"}, score=1, user_id=uid)
+        tracker.save_contact(name=f"c{uid}", user_id=uid)
+        ab_testing.save_version("A", "t", user_id=uid)
+        job_alerts.set_ntfy_topic(f"t{uid}", user_id=uid)
+
+    assert not guest.delete_account(me, "wrong-password", source="z")["ok"]
+    assert auth.get_user(me)
+    assert guest.delete_account(me, "longenough1", source="z")["ok"]
+    assert auth.get_user(me) is None
+    assert not auth.login("me@x.co", "longenough1", source="z")["ok"]
+    for path in all_stores.glob("*.db"):
+        conn = sqlite3.connect(path)
+        for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+            if "user_id" in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
+                n = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id=?", (me,)).fetchone()[
+                    0
+                ]
+                assert n == 0, f"{path.name}:{table} kept {n} rows of a deleted account"
+        conn.close()
+    assert len(tracker.get_all(user_id=other)) == 1
+    assert job_alerts.load_config(user_id=other)["ntfy_topic"] == f"t{other}"
+
+
+def test_export_contains_only_own_data(all_stores):
+    import auth
+    import guest
+    import tracker
+
+    me = auth.register("me@x.co", "Me", "longenough1", source="r")["user_id"]
+    other = auth.register("other@x.co", "O", "longenough1", source="r2")["user_id"]
+    tracker.save_job({**SAMPLE_JOB, "id": "mine", "title": "Mine"}, score=1, user_id=me)
+    tracker.save_job({**SAMPLE_JOB, "id": "theirs", "title": "Theirs"}, score=1, user_id=other)
+    out = guest.export_user_data(me)
+    assert [a["job_id"] for a in out["applications"]] == ["mine"]
+    assert out["account"]["email"] == "me@x.co"
+    assert "pwd_hash" not in str(out)
+
+
+def test_change_password(all_stores):
+    import auth
+
+    uid = auth.register("pw@x.co", "P", "longenough1", source="r")["user_id"]
+    assert not auth.change_password(uid, "wrong-one1", "newpassword1", source="s")["ok"]
+    assert not auth.change_password(uid, "longenough1", "short", source="s")["ok"]
+    assert auth.change_password(uid, "longenough1", "newpassword1", source="s")["ok"]
+    assert auth.login("pw@x.co", "newpassword1", source="s")["ok"]
+    assert not auth.login("pw@x.co", "longenough1", source="s")["ok"]

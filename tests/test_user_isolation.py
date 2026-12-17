@@ -123,7 +123,66 @@ def test_job_alert_configs_isolated(tmp_path, monkeypatch):
     import job_alerts
 
     monkeypatch.setattr(job_alerts, "_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(job_alerts, "_SQLITE_PATH", str(tmp_path / "alerts.db"))
     monkeypatch.setattr(job_alerts, "_LEGACY_CONFIG_FILE", str(tmp_path / "none.json"))
     job_alerts.set_ntfy_topic("user-two-topic", user_id=2)
     assert job_alerts.load_config(user_id=2)["ntfy_topic"] == "user-two-topic"
     assert job_alerts.load_config(user_id=1).get("ntfy_topic", "") == ""
+
+
+def test_alert_config_lives_in_db_and_imports_legacy_file(tmp_path, monkeypatch):
+    import json
+
+    import job_alerts
+
+    monkeypatch.setattr(job_alerts, "_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(job_alerts, "_LEGACY_CONFIG_FILE", str(tmp_path / "none.json"))
+    monkeypatch.setattr(job_alerts, "_SQLITE_PATH", str(tmp_path / "a.db"))
+    (tmp_path / "job_alerts_config_7.json").write_text(json.dumps({"ntfy_topic": "old-topic"}))
+    assert job_alerts.load_config(user_id=7)["ntfy_topic"] == "old-topic"
+    (tmp_path / "job_alerts_config_7.json").unlink()
+    assert job_alerts.load_config(user_id=7)["ntfy_topic"] == "old-topic", "not persisted in db"
+    job_alerts.set_ntfy_topic("new", user_id=7)
+    assert job_alerts.load_config(user_id=7)["ntfy_topic"] == "new"
+    assert job_alerts.load_config(user_id=8)["ntfy_topic"] == ""
+
+
+def test_legacy_ab_table_renamed_with_data(tmp_path, monkeypatch):
+    import sqlite3
+
+    import ab_testing
+    import db
+
+    if db.IS_POSTGRES:
+        pytest.skip("SQLite file migration")
+    path = tmp_path / "old_ab.db"
+    c = sqlite3.connect(path)
+    c.execute(
+        "CREATE TABLE resume_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " label TEXT DEFAULT '', raw_text TEXT NOT NULL, summary TEXT DEFAULT '',"
+        " created_at TEXT NOT NULL, is_active INTEGER DEFAULT 1, user_id INTEGER DEFAULT 1)"
+    )
+    c.execute(
+        "INSERT INTO resume_versions (name, raw_text, created_at, user_id) VALUES ('V1','t','x',1)"
+    )
+    c.commit()
+    c.close()
+    monkeypatch.setattr(ab_testing, "_DB", str(path))
+    ab_testing._init()
+    assert [v["name"] for v in ab_testing.get_versions(user_id=1)] == ["V1"]
+
+
+def test_new_account_profile_resume_and_stories_persist(all_stores):
+    import auth
+    import profile_store
+
+    uid = auth.register("fresh@x.co", "F", "longenough1", source="r")["user_id"]
+    prof = profile_store.get_profile(user_id=uid)
+    prof["target_roles"] = ["Registered Nurse"]
+    profile_store.save_profile(prof, user_id=uid)
+    profile_store.set_resume_text("RN resume", user_id=uid)
+    profile_store.set_star_stories([{"title": "s"}], user_id=uid)
+    assert profile_store.get_profile(user_id=uid)["target_roles"] == ["Registered Nurse"]
+    assert profile_store.get_resume_text(user_id=uid) == "RN resume"
+    assert profile_store.get_star_stories(user_id=uid) == [{"title": "s"}]
+    assert profile_store.get_profile(user_id=uid + 1)["target_roles"] == []

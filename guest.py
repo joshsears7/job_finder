@@ -1,7 +1,8 @@
-"""Private, expiring guest sandboxes so people can try CareerIQ without an account.
+"""User-data lifecycle: guest sandboxes, account export, account deletion.
 
 Each guest is a separate user (see auth.create_guest_user) seeded with sample data. Guests are
-deleted with all their data after GUEST_TTL_HOURS unless converted to a real account.
+deleted with all their data after GUEST_TTL_HOURS unless converted to a real account. _STORES is
+the single list of where a user's data lives; export and deletion both walk it.
 """
 
 import logging
@@ -25,6 +26,8 @@ _STORES = {
         "contacts",
         "user_profiles",
     ],
+    # Children first: ab_applications references ab_versions.
+    _DIR / "ab_testing.db": ["ab_applications", "ab_versions"],
     _DIR / "analytics.db": ["events"],
     _DIR / "eval_results.db": ["eval_results"],
 }
@@ -52,10 +55,34 @@ def create_guest(source: str = "") -> dict:
 
 
 def purge_user_data(user_id: int) -> bool:
-    """Delete every row and file the user owns. Returns False if any store failed."""
+    """Delete everything a guest owns. Refuses real accounts (those go through delete_account)."""
     if not auth.is_guest(user_id):
         _log.error("refusing to purge non-guest user_id=%s", user_id)
         return False
+    return _erase_all(user_id)
+
+
+def _ensure_stores():
+    # Several stores create their tables on first import. On a fresh deploy a user can
+    # export or delete before ever touching (say) A/B testing, so make every table exist.
+    import ab_testing
+    import analytics
+    import eval_engine
+    import profile_store
+    import tracker
+
+    tracker.init_db()
+    tracker._init_contacts()
+    tracker._init_resume_vault()
+    profile_store.init_profiles()
+    analytics._init()
+    eval_engine._init()
+    ab_testing._init()
+
+
+def _erase_all(user_id: int) -> bool:
+    """Delete every row and file the user owns. Returns False if any store failed."""
+    _ensure_stores()
     ok = True
     for path, tables in _STORES.items():
         conn = db.connect(path)
@@ -77,21 +104,9 @@ def purge_user_data(user_id: int) -> bool:
             conn.commit()
         finally:
             conn.close()
-        import ab_testing
-
-        conn = ab_testing._connect()
-        try:
-            conn.execute("DELETE FROM ab_applications WHERE user_id=?", (user_id,))
-            conn.execute("DELETE FROM resume_versions WHERE user_id=?", (user_id,))
-            conn.commit()
-        finally:
-            conn.close()
         import job_alerts
 
-        try:
-            os.remove(job_alerts._config_file(user_id=user_id))
-        except FileNotFoundError:
-            pass
+        job_alerts.delete_config(user_id=user_id)
     except Exception:
         ok = False
         _log.exception("guest purge failed for user_id=%s", user_id)
@@ -116,3 +131,43 @@ def purge_expired() -> int:
 def hours_left(user_id: int) -> float:
     age = auth.account_age_hours(user_id) or 0.0
     return max(0.0, GUEST_TTL_HOURS - age)
+
+
+def export_user_data(user_id: int) -> dict:
+    """Everything stored about the user, for the 'download my data' button."""
+    import json
+
+    import job_alerts
+
+    _ensure_stores()
+    out: dict = {}
+    for path, tables in _STORES.items():
+        conn = db.connect(path)
+        try:
+            for table in tables:
+                rows = conn.execute(
+                    f"SELECT * FROM {table} WHERE user_id={db.P}", (user_id,)
+                ).fetchall()
+                out[table] = [dict(r) for r in rows]
+        finally:
+            conn.close()
+    out["alert_config"] = job_alerts.load_config(user_id=user_id)
+    u = auth.get_user(user_id) or {}
+    out["account"] = {k: u.get(k) for k in ("id", "email", "name", "created_at")}
+    return json.loads(json.dumps(out, default=str))
+
+
+def delete_account(user_id: int, password: str, source: str = "") -> dict:
+    """Permanently delete a real account and all its data after re-checking the password."""
+    u = auth.get_user(user_id)
+    if not u or auth.is_guest(user_id):
+        return {"ok": False, "error": "No account to delete."}
+    if not auth.login(u["email"], password, source=source)["ok"]:
+        return {"ok": False, "error": "Password is incorrect."}
+    if not _erase_all(user_id):
+        return {
+            "ok": False,
+            "error": "Some data could not be deleted. Your account is still active so you can try again.",
+        }
+    auth.delete_account_row(user_id)
+    return {"ok": True}

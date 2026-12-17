@@ -22,12 +22,7 @@ if not profile:
     st.stop()
 
 # ── Cloud detection — Auto Apply needs a local browser (Playwright + Chromium) ───
-_IS_CLOUD = bool(
-    os.getenv("SPACE_ID")  # HuggingFace Spaces
-    or os.getenv("RAILWAY_ENVIRONMENT")  # Railway
-    or os.getenv("STREAMLIT_SHARING_MODE")  # Streamlit Cloud
-    or os.getenv("DYNO")  # Heroku
-)
+from utils import IS_CLOUD as _IS_CLOUD
 
 if _IS_CLOUD:
     st.markdown(

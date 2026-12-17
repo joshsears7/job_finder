@@ -394,9 +394,17 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
         for sig in sigs
     ]
 
+    from job_fetcher import needs_sponsorship, says_no_sponsorship
+
+    wants_sponsorship = needs_sponsorship(profile)
+    open_to_relocate = bool(profile.get("open_to_relocate", True))
+    home = (profile.get("current_location") or "").split(",")[0].strip().lower()
+
     def _title_ok(job: dict) -> bool:
         title = job.get("title") or ""
         if entry_level and _SENIOR_TITLE.search(title):
+            return False
+        if wants_sponsorship and says_no_sponsorship(job):
             return False
         return wants_dach or not _DACH_TITLE.search(title)
 
@@ -450,6 +458,10 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
         # If target cities specified, require at least one to appear in location
         if target_cities_lower and not open_to_remote:
             return any(c in loc for c in target_cities_lower)
+        # Not relocating: only places they named or where they live (remote handled above).
+        local = [c for c in target_cities_lower + [home] if c and c != "remote"]
+        if not open_to_relocate and local:
+            return any(c in loc for c in local)
         return True
 
     jobs_found = jobs_saved = jobs_notified = 0
@@ -528,6 +540,35 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
 
             except Exception as e:
                 log.warning(f"Fetch error for {role}/{city}: {e}")
+
+    companies = [c for c in profile.get("target_companies", []) if c.strip()]
+    if companies:
+        from job_fetcher import fetch_company_jobs
+
+        place_names = [c for c in cities if c.lower() != "remote"]
+        for role in roles[:5]:
+            try:
+                for j in fetch_company_jobs(role, companies, place_names):
+                    jobs_found += 1
+                    if not _location_ok(j) or not _title_ok(j):
+                        continue
+                    if tracker.is_saved(j["id"], user_id=user_id):
+                        continue
+                    score = _score_job_fast(
+                        resume_text,
+                        j.get("description", ""),
+                        j.get("title", ""),
+                        target_roles=roles,
+                    )
+                    j["score"] = score
+                    if score >= threshold and tracker.save_job(j, score, user_id=user_id):
+                        jobs_saved += 1
+                        log.info(f"Saved [company]: {j['title']} @ {j['company']} ({score}%)")
+                        if score >= notify_score_thr:
+                            top_jobs.append(j)
+                            jobs_notified += 1
+            except Exception as e:
+                log.warning(f"Company careers fetch error for {role}: {e}")
 
     duration = round(time.time() - start, 1)
 

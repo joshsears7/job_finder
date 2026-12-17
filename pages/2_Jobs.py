@@ -7,7 +7,16 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import tracker
-from job_fetcher import CITY_PRESETS, fetch_jobs, fetch_jobs_multicity, get_fetch_warnings
+from job_fetcher import (
+    CITY_PRESETS,
+    fetch_jobs,
+    fetch_jobs_multicity,
+    get_fetch_warnings,
+    has_city_search,
+    needs_sponsorship,
+    resolve_board,
+    says_no_sponsorship,
+)
 from salary_intel import estimate as _bls_estimate
 from salary_intel import match_role as _bls_match
 from scorer import batch_score_jobs, ghost_score
@@ -30,9 +39,10 @@ if not profile:
 
 # ── Cached fetch wrappers ──────────────────────────────────────────
 @st.cache_data(ttl=1800, show_spinner=False)
-def _cached_fetch_multicity(role: str, cities_key: str, num: int):
-    cities = list(cities_key.split("|||"))
-    return fetch_jobs_multicity(role, cities, num)
+def _cached_fetch_multicity(role: str, cities_key: str, num: int, companies_key: str = ""):
+    cities = [c for c in cities_key.split("|||") if c]
+    companies = [c for c in companies_key.split("|||") if c]
+    return fetch_jobs_multicity(role, cities, num, companies=companies)
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -384,6 +394,31 @@ with st.expander(
 st.markdown("---")
 
 # ── Search Form ────────────────────────────────────────────────────
+import profile_store as _ps
+
+_jprof = _ps.get_profile(user_id=st.session_state.get("active_user_id", 1)) or {}
+_pref_cities = [c.strip() for c in _jprof.get("target_cities", []) if c.strip()]
+_pref_lower = [c.lower() for c in _pref_cities]
+
+
+def _preset_name(k: str) -> str:
+    return (k.split(" ", 1)[-1] if " " in k else k).lower()
+
+
+_default_presets = {
+    k for k in CITY_PRESETS if _preset_name(k) in _pref_lower and _preset_name(k) != "remote"
+}
+if "remote" in _pref_lower or (not _pref_cities and _jprof.get("open_to_remote", True)):
+    _default_presets.add("🌍 Remote")
+_preset_names = {_preset_name(k) for k in CITY_PRESETS}
+_default_other = ", ".join(c for c in _pref_cities if c.lower() not in _preset_names)
+
+if not has_city_search():
+    st.caption(
+        "City search needs a job-data key (Adzuna or JSearch) that isn't configured yet, so "
+        "results show remote roles plus openings at the companies you list below."
+    )
+
 mode = st.radio(
     "Search mode", ["City Presets", "Custom"], horizontal=True, label_visibility="collapsed"
 )
@@ -391,7 +426,9 @@ mode = st.radio(
 with st.form("search_form"):
     col1, col2 = st.columns([3, 1])
     role = col1.text_input(
-        "Role / Keywords", placeholder="e.g. Business Analyst, Marketing Coordinator"
+        "Role / Keywords",
+        value=(_jprof.get("target_roles") or [""])[0],
+        placeholder="e.g. Registered Nurse, Data Analyst, Electrician",
     )
     num = col2.selectbox("Per city", [5, 10, 20], index=1)
 
@@ -407,11 +444,10 @@ with st.form("search_form"):
             unsafe_allow_html=True,
         )
         dom_cols = st.columns(5)
-        DEFAULT_DOM = {"🗽 New York", "🌲 Raleigh", "🏙️ Charlotte"}
         for i, k in enumerate(domestic):
             with dom_cols[i % 5]:
                 _label = k.split(" ", 1)[-1] if " " in k else k
-                if st.checkbox(_label, value=(k in DEFAULT_DOM), key=f"c_{k}"):
+                if st.checkbox(_label, value=(k in _default_presets), key=f"c_{k}"):
                     selected_cities.append(k)
 
         st.markdown(
@@ -422,24 +458,55 @@ with st.form("search_form"):
         for i, k in enumerate(intl):
             with intl_cols[i % 5]:
                 _label = k.split(" ", 1)[-1] if " " in k else k
-                if st.checkbox(_label, value=False, key=f"c_{k}"):
+                if st.checkbox(_label, value=(k in _default_presets), key=f"c_{k}"):
                     selected_cities.append(k)
+        _other = st.text_input(
+            "Other cities (comma-separated)",
+            value=_default_other,
+            placeholder="e.g. Boise, ID; Tulsa, OK",
+        )
+        selected_cities += [
+            c.strip() for c in re.split(r"[;\n]|,(?!\s*[A-Z]{2}\b)", _other) if c.strip()
+        ]
     else:
         custom_loc = st.text_input("Location", placeholder="e.g. Philadelphia, PA")
 
+    companies_text = st.text_area(
+        "Companies to watch (optional, one per line)",
+        value="\n".join(_jprof.get("target_companies", [])),
+        placeholder="Stripe\nhttps://jobs.lever.co/palantir\nKaiser Permanente",
+        help="Pulls openings straight from each company's careers page (Greenhouse, Lever, "
+        "Ashby). If a name matches the wrong company, paste its careers-page link instead.",
+        height=80,
+    )
     submitted = st.form_submit_button("Search Jobs", type="primary", use_container_width=True)
+companies = [c.strip() for c in companies_text.splitlines() if c.strip()]
 
 if submitted:
+    jobs = []
     if not role.strip():
         st.error("Enter a role or keywords.")
     else:
         if mode == "City Presets":
-            if not selected_cities:
-                st.error("Select at least one city.")
+            if not selected_cities and not companies:
+                st.error("Select at least one city, or list companies to watch.")
             else:
-                with st.spinner(f"Searching {len(selected_cities)} cities…"):
+                with st.spinner("Searching…"):
                     cities_key = "|||".join(sorted(selected_cities))
-                    jobs = _cached_fetch_multicity(role.strip(), cities_key, num)
+                    jobs = _cached_fetch_multicity(
+                        role.strip(), cities_key, num, "|||".join(companies)
+                    )
+                if companies:
+                    _matched = [(c, resolve_board(c)) for c in companies]
+                    st.caption(
+                        "Company career pages: "
+                        + "; ".join(
+                            f"{c} → {b[0].title()} ({b[1]})"
+                            if b
+                            else f"{c} → not found (paste its careers link)"
+                            for c, b in _matched
+                        )
+                    )
         else:
             with st.spinner("Fetching jobs…"):
                 jobs = _cached_fetch_jobs(role.strip(), custom_loc if mode == "Custom" else "", num)
@@ -448,8 +515,14 @@ if submitted:
             st.warning(f"**{src}** unavailable: {reason}", icon="⚠️")
 
         if not jobs:
-            st.error("No results. Try different keywords or add Adzuna keys.")
+            st.error(
+                'No results. Try broader keywords (e.g. "Nurse" instead of a full title), '
+                "add Remote, or list companies to watch."
+            )
         else:
+            if needs_sponsorship(_jprof):
+                for _j in jobs:
+                    _j["no_sponsor"] = says_no_sponsorship(_j)
             if profile:
                 _user_profile = st.session_state.get("user_profile")
                 with st.spinner(f"Scoring {len(jobs)} jobs against your resume…"):
@@ -503,6 +576,16 @@ if "jobs" in st.session_state and st.session_state.jobs:
     hide_no_sal = fc4.checkbox(
         "Only show jobs with salary listed", value=False, key="filter_has_sal"
     )
+    _n_nosp = sum(1 for j in jobs if j.get("no_sponsor"))
+    hide_nosp = (
+        st.checkbox(
+            f"Hide {_n_nosp} jobs that say they won't sponsor visas",
+            value=True,
+            key="filter_nosponsor",
+        )
+        if _n_nosp
+        else False
+    )
     _MIN_SAL_MAP = {
         "Any": 0,
         "$50K+": 50_000,
@@ -516,6 +599,8 @@ if "jobs" in st.session_state and st.session_state.jobs:
     _no_sal_count = sum(1 for j in jobs if not (j.get("salary_min") or j.get("salary_max")))
 
     def _passes_filters(j):
+        if hide_nosp and j.get("no_sponsor"):
+            return False
         if hide_stale:
             _gs = j.get("ghost_score")
             if _gs is None:
@@ -600,6 +685,12 @@ if "jobs" in st.session_state and st.session_state.jobs:
         if _g_signals is None:
             _g_score, _g_signals = ghost_score(j)
         ghost_html = ""
+        if j.get("no_sponsor"):
+            ghost_html += (
+                "<span style='display:inline-block;background:#2d0a0a;color:#fca5a5;"
+                "border-radius:4px;padding:1px 7px;font-size:10.5px;font-weight:600;"
+                "margin-right:4px'>Won't sponsor</span>"
+            )
         if _g_score is not None and _g_score >= 30:
             _ghost_bg = "#2d0a0a" if _g_score >= 60 else "#1a1100"
             _ghost_clr = "#fca5a5" if _g_score >= 60 else "#fbbf24"

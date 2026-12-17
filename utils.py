@@ -7,11 +7,24 @@ CareerIQ pages. Import from here rather than app.py.
 
 import html as _html
 import logging
+import os
+from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
 
 import tracker
+
+# Streamlit Community Cloud runs apps from /mount/src/<repo>; the env vars cover other hosts.
+IS_CLOUD = bool(
+    Path(__file__).resolve().as_posix().startswith("/mount/src/")
+    or os.getenv("STREAMLIT_SHARING_MODE")
+    or os.getenv("SPACE_ID")
+    or os.getenv("RAILWAY_ENVIRONMENT")
+    or os.getenv("RENDER")
+    or os.getenv("DYNO")
+    or os.getenv("FLY_APP_NAME")
+)
 
 
 def xe(s) -> str:

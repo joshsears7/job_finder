@@ -141,6 +141,10 @@ def _dashboard():
 # Logo (stSidebarHeader — above nav) and navigation must be set up BEFORE any
 # st.stop() call, otherwise Streamlit falls back to filename-based auto-discovery.
 st.logo("static/logo.svg")
+from utils import IS_CLOUD as _IS_CLOUD
+
+# Auto Apply drives a local Chrome window, which a cloud server doesn't have.
+_auto_apply = [] if _IS_CLOUD else [st.Page("pages/12_AutoApply.py", title="Auto Apply")]
 _pg = st.navigation(
     [
         st.Page(_dashboard, title="Dashboard", default=True),
@@ -148,7 +152,7 @@ _pg = st.navigation(
         st.Page("pages/2_Jobs.py", title="Find Jobs"),
         st.Page("pages/11_Company.py", title="Company Research"),
         st.Page("pages/9_Apply.py", title="Apply Engine"),
-        st.Page("pages/12_AutoApply.py", title="Auto Apply"),
+        *_auto_apply,
         st.Page("pages/4_Write.py", title="Writing Suite"),
         st.Page("pages/5_Interview.py", title="Interview Prep"),
         st.Page("pages/3_LinkedIn.py", title="LinkedIn"),
@@ -718,7 +722,82 @@ def infer_job_queries(profile):
 # ── Dashboard page ────────────────────────────────────────────────
 
 
+def _setup_card():
+    """First-run setup: the scanner, alerts and search defaults all key off these answers,
+    and a new account otherwise has none, so nothing personal happens until they're set."""
+    import profile_store as _ps
+
+    if st.session_state.get("is_guest") or st.session_state.get("_setup_done"):
+        return
+    uid = st.session_state.get("active_user_id", 1)
+    prof = _ps.get_profile(user_id=uid) or {}
+    if prof.get("target_roles"):
+        return
+    with st.container(border=True):
+        st.markdown("#### Set up your search (1 minute)")
+        st.caption(
+            "Tell CareerIQ what you're looking for. Search, job scoring, the background "
+            "scanner and alerts all use this. You can change it any time in My Profile."
+        )
+        with st.form("first_setup"):
+            c1, c2 = st.columns(2)
+            roles = c1.text_input(
+                "Roles you want (comma-separated)",
+                placeholder="e.g. Registered Nurse, Charge Nurse",
+            )
+            cities = c2.text_input(
+                "Where (cities, comma-separated)", placeholder="e.g. Denver, CO; Boulder, CO"
+            )
+            c3, c4, c5 = st.columns(3)
+            level = c3.selectbox("Job type", _ps.JOB_TYPE_OPTIONS, index=1)
+            remote = c4.checkbox("Open to remote", value=True)
+            relocate = c5.checkbox("Open to relocating", value=False)
+            auth = st.selectbox(
+                "Work authorization",
+                _ps.WORK_AUTH_OPTIONS,
+                format_func=lambda v: v or "Prefer not to say",
+            )
+            companies = st.text_input(
+                "Companies you'd love to work for (optional, comma-separated)",
+                placeholder="e.g. Kaiser Permanente, Stripe",
+            )
+            go, skip = st.columns([1, 1])
+            save = go.form_submit_button("Save and personalize", type="primary")
+            later = skip.form_submit_button("Skip for now")
+        if later:
+            st.session_state["_setup_done"] = True
+            st.rerun()
+        if save:
+            role_list = [r.strip() for r in roles.split(",") if r.strip()]
+            if not role_list:
+                st.error("Add at least one role.")
+                return
+            import re as _re
+
+            prof.update(
+                {
+                    "target_roles": role_list,
+                    "target_cities": [
+                        c.strip()
+                        for c in _re.split(r"[;\n]|,(?!\s*[A-Z]{2}\b)", cities)
+                        if c.strip()
+                    ]
+                    + (["Remote"] if remote else []),
+                    "job_type": level,
+                    "open_to_remote": remote,
+                    "open_to_relocate": relocate,
+                    "work_auth": auth,
+                    "target_companies": [c.strip() for c in companies.split(",") if c.strip()],
+                }
+            )
+            _ps.save_profile(prof, user_id=uid)
+            st.session_state["_setup_done"] = True
+            st.success("Saved. Upload your resume on Resume Editor to get fit scores.")
+            st.rerun()
+
+
 def _dashboard_impl():
+    _setup_card()
     profile = st.session_state.get("resume")
 
     if not profile:
@@ -742,7 +821,7 @@ def _dashboard_impl():
   <div class='hero-badge'>100% Free · No Sign-Up Required · No Paywalls</div>
   <div class='hero-title'>Your AI-powered<br><span>career command center.</span></div>
   <div class='hero-sub'>Resume scoring · Semantic job matching · AI writing suite ·
-  Auto Apply · Company intelligence · Interview prep — everything in one place,
+  Company career-page tracking · Company intelligence · Interview prep — everything in one place,
   free forever.</div>
   <div class='stat-row'>
     <span class='stat-pill'><strong>{_fmt(_n_resumes) if _n_resumes else "∞"}</strong> resumes scored</span>
@@ -925,9 +1004,9 @@ def _dashboard_impl():
             """
 <div style='display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:8px'>
   <div class='card-slate' style='text-align:center;padding:20px 14px'>
-    <div style='font-size:1.6rem;margin-bottom:8px'>🤖</div>
-    <div style='font-weight:700;font-size:13px;color:#e2e8f0;margin-bottom:6px'>Auto Apply</div>
-    <div style='font-size:12px;color:#475569;line-height:1.5'>Opens a real browser, finds LinkedIn Easy Apply jobs, fills every form — with your approval at each step</div>
+    <div style='font-size:1.6rem;margin-bottom:8px'>🏢</div>
+    <div style='font-weight:700;font-size:13px;color:#e2e8f0;margin-bottom:6px'>Watch any company</div>
+    <div style='font-size:12px;color:#475569;line-height:1.5'>List the employers you want; CareerIQ pulls their openings straight from their own careers pages and flags new ones.</div>
   </div>
   <div class='card-slate' style='text-align:center;padding:20px 14px'>
     <div style='font-size:1.6rem;margin-bottom:8px'>🧠</div>

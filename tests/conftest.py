@@ -127,6 +127,7 @@ def all_stores(tmp_path, monkeypatch):
         (analytics, "_SQLITE_PATH", ana_db),
         (eval_engine, "_SQLITE_PATH", eval_db),
         (ab_testing, "_DB", str(tmp_path / "ab.db")),
+        (job_alerts, "_SQLITE_PATH", str(app_db)),
         (auth, "_SQLITE_PATH", tmp_path / "users.db"),
         (job_alerts, "_CONFIG_DIR", str(tmp_path)),
         (job_alerts, "_LEGACY_CONFIG_FILE", str(tmp_path / "none.json")),
@@ -137,6 +138,7 @@ def all_stores(tmp_path, monkeypatch):
         "_STORES",
         {
             app_db: guest._STORES[guest._DIR / "applications.db"],
+            tmp_path / "ab.db": ["ab_applications", "ab_versions"],
             ana_db: ["events"],
             eval_db: ["eval_results"],
         },

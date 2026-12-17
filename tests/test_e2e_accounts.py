@@ -172,3 +172,55 @@ def test_account_lifecycle(app):
         t = c.inner_text("body")
         assert "Alex Rivera" not in t and "Stripe" not in t, "new user sees another account's data"
         browser.close()
+
+
+def test_new_user_setup_jobs_export_delete(app):
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch()
+        pg = browser.new_context().new_page()
+        pg.goto(app)
+        _settle(pg, 5000)
+        pg.get_by_role("tab", name=re.compile("Create|Register|Sign Up", re.I)).first.click()
+        pg.wait_for_timeout(600)
+        pg.get_by_label("Full Name").last.fill("Nurse Test")
+        pg.get_by_label("Email").last.fill("setup@test.dev")
+        pg.get_by_label(re.compile("Password")).last.fill("longenough3")
+        pg.get_by_role("button", name=re.compile("Create Account", re.I)).last.click()
+        _settle(pg, 8000)
+
+        assert "Set up your search" in pg.inner_text("body"), "first-run setup card missing"
+        pg.get_by_label("Roles you want (comma-separated)").fill("Software Engineer")
+        pg.get_by_label("Where (cities, comma-separated)").fill("San Francisco, CA")
+        pg.get_by_label(re.compile("Companies you'd love")).fill("Stripe")
+        pg.get_by_role("button", name="Save and personalize").click()
+        _settle(pg, 5000)
+        assert "Set up your search" not in pg.inner_text("body"), "setup did not save"
+
+        _goto(pg, "Find Jobs")
+        assert pg.get_by_label("Role / Keywords").input_value() == "Software Engineer"
+        assert "Stripe" in pg.get_by_label(re.compile("Companies to watch")).input_value()
+        assert "San Francisco, CA" in pg.get_by_label(re.compile("Other cities")).input_value()
+        pg.get_by_role("button", name="Search Jobs").click()
+        _settle(pg, 30000)
+        body = pg.inner_text("body")
+        assert "Stripe → Greenhouse" in body, body[:500]
+        assert "results for" in body and "Stripe" in body, "no company jobs in results"
+
+        _goto(pg, "My Profile")
+        pg.get_by_role("tab", name="Account").click()
+        pg.wait_for_timeout(800)
+        pg.get_by_role("button", name="Prepare download").click()
+        _settle(pg, 3000)
+        assert pg.get_by_role("button", name="Download my data").count() == 1
+
+        pg.get_by_label("Type DELETE to confirm").fill("DELETE")
+        pg.get_by_label("Password", exact=True).last.fill("longenough3")
+        pg.get_by_role("button", name="Delete my account").click()
+        _settle(pg, 6000)
+        assert "Try it free" in pg.inner_text("body"), "not signed out after deletion"
+        pg.get_by_label("Email").first.fill("setup@test.dev")
+        pg.get_by_label("Password", exact=True).first.fill("longenough3")
+        pg.get_by_role("button", name=re.compile("^(Sign In|Log In|Login)$", re.I)).first.click()
+        _settle(pg, 6000)
+        assert "Try it free" in pg.inner_text("body"), "deleted account can still sign in"
+        browser.close()

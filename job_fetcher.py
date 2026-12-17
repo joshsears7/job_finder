@@ -1,3 +1,4 @@
+import html as _html
 import logging
 import os
 import re
@@ -454,10 +455,211 @@ def fetch_jsearch(role: str, location: str = "", num_results: int = 15) -> list[
 # ── Multi-city search ────────────────────────────────────────────
 
 
-def fetch_jobs_multicity(role, selected_cities, num_per_city=10):
+# ── Profile-aware job checks ──────────────────────────────────────
+_NO_SPONSOR = re.compile(
+    r"\b(?:not|unable to|cannot|can't|won't|will not|do not|does not|are not able to)\s+"
+    r"(?:\w+\s+){0,3}sponsor"
+    r"|\bno\s+(?:visa\s+)?sponsorship"
+    r"|\bwithout\s+(?:the\s+need\s+for\s+)?(?:\w+\s+)?sponsorship"
+    r"|\bmust\s+be\s+(?:a\s+)?u\.?s\.?\s+citizen",
+    re.I,
+)
+
+
+def needs_sponsorship(profile: dict | None) -> bool:
+    return str((profile or {}).get("work_auth", "")).lower().startswith("will need")
+
+
+def says_no_sponsorship(job: dict) -> bool:
+    return bool(_NO_SPONSOR.search(job.get("description") or ""))
+
+
+# ── Company career pages (Greenhouse / Lever / Ashby public job-board APIs) ──
+# These are the official, keyless feeds companies publish for their own careers pages, so any
+# user can follow specific employers regardless of city or whether a paid job API is configured.
+
+_BOARD_CACHE: dict[str, tuple[str, str] | None] = {}
+_BOARD_TIMEOUT = 15
+
+
+def _board_slugs(company: str) -> list[str]:
+    base = re.sub(r"[^a-z0-9 ]", "", company.lower())
+    base = re.sub(
+        r"\b(inc|llc|ltd|corp|corporation|co|company|technologies|labs)\b", "", base
+    ).strip()
+    words = base.split()
+    out = ["".join(words), "-".join(words)]
+    if words:
+        out.append(words[0])
+    return list(dict.fromkeys(x for x in out if x))
+
+
+def _board_jobs(kind: str, slug: str) -> list[dict]:
+    if kind == "greenhouse":
+        r = requests.get(
+            f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
+            params={"content": "true"},
+            timeout=_BOARD_TIMEOUT,
+        )
+        r.raise_for_status()
+        return [
+            {
+                "id": f"gh_{slug}_{j['id']}",
+                "title": j.get("title", ""),
+                "location": (j.get("location") or {}).get("name", ""),
+                "url": j.get("absolute_url", ""),
+                "description": _strip_html(_html.unescape(j.get("content") or ""))[:2000],
+                "date": (j.get("updated_at") or "")[:10],
+            }
+            for j in r.json().get("jobs", [])
+        ]
+    if kind == "lever":
+        r = requests.get(
+            f"https://api.lever.co/v0/postings/{slug}",
+            params={"mode": "json"},
+            timeout=_BOARD_TIMEOUT,
+        )
+        r.raise_for_status()
+        return [
+            {
+                "id": f"lv_{slug}_{j['id']}",
+                "title": j.get("text", ""),
+                "location": (j.get("categories") or {}).get("location", ""),
+                "url": j.get("hostedUrl", ""),
+                "description": (j.get("descriptionPlain") or "")[:2000],
+                "date": "",
+            }
+            for j in r.json()
+        ]
+    r = requests.get(
+        f"https://api.ashbyhq.com/posting-api/job-board/{slug}", timeout=_BOARD_TIMEOUT
+    )
+    r.raise_for_status()
+    return [
+        {
+            "id": f"ab_{slug}_{j['id']}",
+            "title": j.get("title", ""),
+            "location": j.get("location", "") or ("Remote" if j.get("isRemote") else ""),
+            "url": j.get("jobUrl", ""),
+            "description": (j.get("descriptionPlain") or "")[:2000],
+            "date": (j.get("publishedAt") or "")[:10],
+        }
+        for j in r.json().get("jobs", [])
+    ]
+
+
+_BOARD_URL = re.compile(
+    r"(?:boards(?:-api)?\.greenhouse\.io/(?:v1/boards/)?|job-boards\.greenhouse\.io/)([A-Za-z0-9_-]+)"
+    r"|jobs\.lever\.co/([A-Za-z0-9_-]+)|jobs\.ashbyhq\.com/([A-Za-z0-9_.-]+)"
+)
+
+
+def _greenhouse_name_ok(slug: str, company: str) -> bool:
+    try:
+        name = (
+            requests.get(
+                f"https://boards-api.greenhouse.io/v1/boards/{slug}", timeout=_BOARD_TIMEOUT
+            )
+            .json()
+            .get("name", "")
+        )
+    except Exception:
+        return True
+    first = (re.findall(r"[a-z0-9]+", company.lower()) or [""])[0]
+    return first in re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def resolve_board(company: str) -> tuple[str, str] | None:
+    """(ats, slug) for a company name or a pasted careers-page link, or None."""
+    m = _BOARD_URL.search(company)
+    if m:
+        kind = ("greenhouse", "lever", "ashby")[[i for i, g in enumerate(m.groups()) if g][0]]
+        return kind, next(g for g in m.groups() if g)
+    key = company.strip().lower()
+    if key in _BOARD_CACHE:
+        return _BOARD_CACHE[key]
+    found = None
+    for slug in _board_slugs(company):
+        for kind in ("greenhouse", "lever", "ashby"):
+            try:
+                if _board_jobs(kind, slug) and (
+                    kind != "greenhouse" or _greenhouse_name_ok(slug, company)
+                ):
+                    found = (kind, slug)
+                    break
+            except Exception:  # noqa: S112 - a miss on one board/slug is the normal case
+                continue
+        if found:
+            break
+    _BOARD_CACHE[key] = found
+    return found
+
+
+def _role_matches(role: str, title: str) -> bool:
+    words = [w for w in re.findall(r"[a-z]+", role.lower()) if len(w) > 2]
+    t = title.lower()
+    return not words or all(w in t for w in words)
+
+
+def fetch_company_jobs(
+    role: str, companies: list[str], cities: list[str] | None = None
+) -> list[dict]:
+    """Open roles at specific companies, from their own career pages. `cities` are plain place
+    names ("Denver"); a job matches if its location mentions one of them or is remote."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    wanted = [c.lower() for c in (cities or []) if c]
+
+    def _one(company: str) -> list[dict]:
+        board = resolve_board(company)
+        if not board:
+            return []
+        try:
+            jobs = _board_jobs(*board)
+        except Exception as e:
+            _warn(f"{company} careers", str(e))
+            return []
+        out = []
+        for j in jobs:
+            loc = (j["location"] or "").lower()
+            if not _role_matches(role, j["title"]):
+                continue
+            if wanted and not ("remote" in loc or any(c in loc for c in wanted)):
+                continue
+            out.append(
+                {
+                    **j,
+                    "company": board[1].replace("-", " ").title()
+                    if _BOARD_URL.search(company)
+                    else company.strip(),
+                    "salary_min": None,
+                    "salary_max": None,
+                    "source": "Company careers",
+                    "country": "us",
+                }
+            )
+        return out
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(_one, [c for c in companies if c.strip()][:15]))
+    return [j for batch in results for j in batch]
+
+
+def city_info(city_key: str) -> dict:
+    """Preset city, or any place the user typed (e.g. "Boise, ID")."""
+    if city_key in CITY_PRESETS:
+        return CITY_PRESETS[city_key]
+    return {"where": city_key.strip(), "country": "us", "flag": ""}
+
+
+def city_name(city_key: str) -> str:
+    return city_info(city_key)["where"].split(",")[0].strip()
+
+
+def fetch_jobs_multicity(role, selected_cities, num_per_city=10, companies=None):
     """
-    Fetch jobs across multiple city presets.
-    selected_cities: list of keys from CITY_PRESETS, e.g. ["🗽 New York", "🇬🇧 London"]
+    Fetch jobs across cities, plus open roles at `companies` from their career pages.
+    selected_cities: CITY_PRESETS keys or typed place names, e.g. ["🗽 New York", "Boise, ID"]
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -465,14 +667,17 @@ def fetch_jobs_multicity(role, selected_cities, num_per_city=10):
     seen_ids = set()
 
     def _fetch_city(city_key):
-        info = CITY_PRESETS[city_key]
-        jobs = []
-        jobs += fetch_adzuna(role, info["where"], info["country"], num_per_city)
-        if not jobs:  # fallback to Jobicy/Muse if no Adzuna key
-            jobs += fetch_jobicy(role, info["country"], num_per_city)
-        # Tag each job with the city label
+        info = city_info(city_key)
+        jobs = fetch_adzuna(role, info["where"], info["country"], num_per_city)
+        jobs += fetch_jsearch(role, info["where"], num_per_city)
         for j in jobs:
             j["city_label"] = city_key
+        if not jobs:
+            # No city-capable source configured: offer country-wide remote roles, labelled as
+            # remote. (Labelling them with the city made remote jobs look local.)
+            for j in fetch_jobicy(role, info["country"], num_per_city):
+                j["city_label"] = "🌍 Remote"
+                jobs.append(j)
         return jobs
 
     if "🌍 Remote" in selected_cities:
@@ -501,6 +706,11 @@ def fetch_jobs_multicity(role, selected_cities, num_per_city=10):
             futures = {pool.submit(_fetch_city, c): c for c in non_remote}
             for fut in as_completed(futures):
                 all_jobs += fut.result()
+
+    if companies:
+        for j in fetch_company_jobs(role, companies, [city_name(c) for c in non_remote]):
+            j["city_label"] = "🏢 Target companies"
+            all_jobs.append(j)
 
     # Deduplicate by id first, then by fuzzy title+company
     unique = []
@@ -559,6 +769,10 @@ def fetch_jobs(role, location="", num_results=20):
 
 def has_adzuna():
     return bool(ADZUNA_APP_ID and ADZUNA_APP_KEY)
+
+
+def has_city_search() -> bool:
+    return has_adzuna() or bool(os.getenv("JSEARCH_API_KEY"))
 
 
 def has_jsearch():

@@ -16,8 +16,8 @@ st.markdown(
 user_id = st.session_state.get("active_user_id", 1)
 profile = ps.get_profile(user_id=user_id)
 
-tab_info, tab_search, tab_scanner, tab_alerts = st.tabs(
-    ["Personal Info", "Job Search", "Scanner Config", "Job Alerts"]
+tab_info, tab_search, tab_scanner, tab_alerts, tab_account = st.tabs(
+    ["Personal Info", "Job Search", "Scanner Config", "Job Alerts", "Account"]
 )
 
 # ── Personal Info ─────────────────────────────────────────────────
@@ -56,8 +56,18 @@ with tab_info:
     grad = c6.text_input(
         "Graduation date", value=profile.get("graduation_date", ""), key="prof_grad"
     )
-    work_auth = c5.text_input(
-        "Work authorization", value=profile.get("work_auth", ""), key="prof_auth"
+    _wa_opts = list(ps.WORK_AUTH_OPTIONS)
+    _wa_cur = profile.get("work_auth", "") or ""
+    if _wa_cur not in _wa_opts:
+        _wa_opts.append(_wa_cur)
+    work_auth = c5.selectbox(
+        "Work authorization",
+        _wa_opts,
+        index=_wa_opts.index(_wa_cur),
+        format_func=lambda v: v or "Prefer not to say",
+        key="prof_auth",
+        help="If you need sponsorship, jobs that say they won't sponsor are flagged in search "
+        "and skipped by the background scanner.",
     )
     yrs_exp = c6.number_input(
         "Years of experience",
@@ -94,10 +104,10 @@ with tab_search:
     c1, c2, c3 = st.columns(3)
     job_type = c1.selectbox(
         "Job type",
-        ["internship", "full-time", "both"],
-        index=["internship", "full-time", "both"].index(profile.get("job_type", "internship"))
-        if profile.get("job_type") in ["internship", "full-time", "both"]
-        else 0,
+        ps.JOB_TYPE_OPTIONS,
+        index=ps.JOB_TYPE_OPTIONS.index(profile.get("job_type"))
+        if profile.get("job_type") in ps.JOB_TYPE_OPTIONS
+        else 1,
         key="prof_job_type",
     )
     salary_type = c2.selectbox(
@@ -254,13 +264,6 @@ with tab_scanner:
         ps.save_profile(profile, user_id=user_id)
         st.success("Scanner settings saved.")
 
-    st.markdown("---")
-    st.markdown("<div class='section-tag'>Account</div>", unsafe_allow_html=True)
-    if st.button("Sign Out", key="sign_out"):
-        # Clear everything: resumes, job lists, drafts and the demo flag are all per-user and
-        # must not carry over to whoever logs in next on this browser.
-        st.session_state.clear()
-        st.rerun()
 
 # ── Job Alerts ─────────────────────────────────────────────────────
 with tab_alerts:
@@ -427,3 +430,92 @@ with tab_alerts:
             f"Last alert check: {last_run[:16].replace('T', ' ')} · {seen_count:,} job IDs tracked (dedup)</div>",
             unsafe_allow_html=True,
         )
+
+
+# ── Account ───────────────────────────────────────────────────────
+with tab_account:
+    import json as _json
+
+    import analytics as _an
+    import auth as _auth
+    import guest as _guest
+
+    _acct = _auth.get_user(user_id) or {}
+    _is_guest_acct = bool(st.session_state.get("is_guest"))
+    st.markdown(
+        f"Signed in as **{xe(_acct.get('name', ''))}**"
+        + ("" if _is_guest_acct else f" ({xe(_acct.get('email', ''))})"),
+        unsafe_allow_html=True,
+    )
+    if st.button("Sign Out", key="sign_out"):
+        # Everything in session state is per-user; none of it may carry over to the next login.
+        st.session_state.clear()
+        st.rerun()
+
+    st.markdown("---")
+    st.markdown("<div class='section-tag'>Your data</div>", unsafe_allow_html=True)
+    st.caption("Everything CareerIQ stores about you, as one JSON file.")
+    if st.button("Prepare download", key="export_prep"):
+        st.session_state["_export_blob"] = _json.dumps(_guest.export_user_data(user_id), indent=2)
+    if st.session_state.get("_export_blob"):
+        st.download_button(
+            "Download my data",
+            st.session_state["_export_blob"],
+            file_name="careeriq-my-data.json",
+            mime="application/json",
+            key="export_dl",
+        )
+
+    if _is_guest_acct:
+        st.info(
+            "Guest sandboxes are deleted automatically after 24 hours. Use **Save my work** in the sidebar to keep it."
+        )
+    else:
+        st.markdown("---")
+        st.markdown("<div class='section-tag'>Change password</div>", unsafe_allow_html=True)
+        with st.form("change_pw", clear_on_submit=True):
+            _cur = st.text_input("Current password", type="password")
+            _new = st.text_input("New password (8+ chars)", type="password")
+            _new2 = st.text_input("Confirm new password", type="password")
+            if st.form_submit_button("Change password"):
+                if _new != _new2:
+                    st.error("New passwords don't match.")
+                else:
+                    _r = _auth.change_password(user_id, _cur, _new, source=_an.request_source())
+                    st.success("Password changed.") if _r["ok"] else st.error(_r["error"])
+
+        st.markdown("---")
+        st.markdown("<div class='section-tag'>Delete account</div>", unsafe_allow_html=True)
+        st.caption(
+            "Permanently deletes your account and everything in it: applications, contacts, "
+            "resumes, profile, alerts and history. This cannot be undone."
+        )
+        with st.form("delete_acct", clear_on_submit=True):
+            _confirm = st.text_input("Type DELETE to confirm")
+            _pw = st.text_input("Password", type="password")
+            if st.form_submit_button("Delete my account", type="primary"):
+                if _confirm.strip() != "DELETE":
+                    st.error("Type DELETE to confirm.")
+                else:
+                    _r = _guest.delete_account(user_id, _pw, source=_an.request_source())
+                    if _r["ok"]:
+                        st.session_state.clear()
+                        st.rerun()
+                    else:
+                        st.error(_r["error"])
+
+    if _auth.is_admin(user_id):
+        st.markdown("---")
+        st.markdown("<div class='section-tag'>Admin: sign-up sources</div>", unsafe_allow_html=True)
+        _src = _auth.registration_sources(24)
+        _src7 = _auth.registration_sources(24 * 7)
+        st.write(
+            f"Last 24h: {_src['signups']} sign-ups/guests from {_src['distinct_sources']} distinct sources. "
+            f"Last 7 days: {_src7['signups']} from {_src7['distinct_sources']}."
+        )
+        if _src7["signups"] >= 5 and _src7["distinct_sources"] <= 1:
+            st.error(
+                "Every sign-up shares one source: the host is hiding client IPs, so per-source "
+                "limits are acting as one site-wide limit. Raise GUESTS_PER_SOURCE_PER_DAY and "
+                "REGISTRATIONS_PER_SOURCE_PER_DAY."
+            )

@@ -21,6 +21,11 @@ from email.mime.text import MIMEText
 
 import requests
 
+import db
+
+# Configs live in the database: Streamlit Cloud does not keep runtime files, so the old
+# per-user JSON files vanished on every restart. Files found on disk are imported once.
+_SQLITE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "applications.db")
 _CONFIG_DIR = os.path.dirname(os.path.abspath(__file__))
 # Legacy single-user file kept for backwards-compat migration on first load
 _LEGACY_CONFIG_FILE = os.path.join(_CONFIG_DIR, "job_alerts_config.json")
@@ -33,38 +38,75 @@ def _config_file(*, user_id: int) -> str:
 # ── Config helpers ────────────────────────────────────────────────
 
 
-def load_config(*, user_id: int) -> dict:
-    path = _config_file(user_id=user_id)
-    # One-time migration: if the per-user file doesn't exist but the legacy file does,
-    # seed from legacy (only for user 1 — the original single-user setup).
-    if not os.path.exists(path) and user_id == 1 and os.path.exists(_LEGACY_CONFIG_FILE):
-        try:
-            import shutil
+_DEFAULT = {"alerts": [], "ntfy_topic": "", "resume_text": "", "seen_ids": [], "last_run": None}
 
-            shutil.copy2(_LEGACY_CONFIG_FILE, path)
-        except OSError:
-            pass
-    if os.path.exists(path):
-        try:
-            with open(path) as f:
-                return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            pass
-    return {
-        "alerts": [],
-        "ntfy_topic": "",
-        "resume_text": "",
-        "seen_ids": [],
-        "last_run": None,
-    }
+
+def _conn():
+    conn = db.connect(_SQLITE_PATH)
+    db.create_table(
+        conn,
+        """CREATE TABLE IF NOT EXISTS alert_configs (
+            user_id    INTEGER NOT NULL UNIQUE,
+            config     TEXT NOT NULL,
+            updated_at TEXT
+        )""",
+    )
+    conn.commit()
+    return conn
+
+
+def _legacy_file_config(user_id: int) -> dict | None:
+    for path in (_config_file(user_id=user_id), _LEGACY_CONFIG_FILE if user_id == 1 else None):
+        if path and os.path.exists(path):
+            try:
+                with open(path) as f:
+                    return json.load(f)
+            except (json.JSONDecodeError, OSError):
+                return None
+    return None
+
+
+def load_config(*, user_id: int) -> dict:
+    conn = _conn()
+    try:
+        row = conn.execute(
+            "SELECT config FROM alert_configs WHERE user_id=?", (user_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if row:
+        return {**_DEFAULT, **json.loads(dict(row)["config"])}
+    legacy = _legacy_file_config(user_id)
+    if legacy is not None:
+        save_config(legacy, user_id=user_id)
+        return {**_DEFAULT, **legacy}
+    return dict(_DEFAULT, alerts=[], seen_ids=[])
 
 
 def save_config(config: dict, *, user_id: int):
-    path = _config_file(user_id=user_id)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(config, f, indent=2)
-    os.replace(tmp, path)
+    conn = _conn()
+    try:
+        conn.execute(
+            "INSERT INTO alert_configs (user_id, config, updated_at) VALUES (?,?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET config=excluded.config, updated_at=excluded.updated_at",
+            (user_id, json.dumps(config), datetime.now().isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_config(*, user_id: int):
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM alert_configs WHERE user_id=?", (user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        os.remove(_config_file(user_id=user_id))
+    except FileNotFoundError:
+        pass
 
 
 def add_alert(role: str, cities: list, min_score: int = 60, *, user_id: int):

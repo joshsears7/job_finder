@@ -461,6 +461,56 @@ def ensure_demo_user() -> dict:
     return {"ok": True, "user_id": user_id, "name": "Alex Rivera"}
 
 
+def change_password(user_id: int, current: str, new: str, source: str = "") -> dict:
+    u = get_user(user_id)
+    if not u or is_guest_email(u["email"]):
+        return {"ok": False, "error": "No password to change on this account."}
+    if len(new) < 8:
+        return {"ok": False, "error": "New password must be at least 8 characters."}
+    # login() gives this the same brute-force throttling as the sign-in form.
+    if not login(u["email"], current, source=source)["ok"]:
+        return {"ok": False, "error": "Current password is incorrect."}
+    conn = _conn()
+    try:
+        conn.execute(
+            f"UPDATE users SET pwd_hash={db.P}, salt={db.P} WHERE id={db.P}",
+            (_hash_bcrypt(new), "bcrypt", user_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+def delete_account_row(user_id: int):
+    conn = _conn()
+    try:
+        conn.execute(f"DELETE FROM users WHERE id={db.P}", (user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def registration_sources(hours: int = 24) -> dict:
+    """How many distinct client sources signed up recently. If Streamlit Cloud hides client IPs,
+    every row shares one source and per-source limits act as one global limit."""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT source FROM registrations WHERE ts >= {db.P}", (_ago(hours * 60),)
+        ).fetchall()
+    finally:
+        conn.close()
+    srcs = [dict(r)["source"].removeprefix("guest:") for r in rows]
+    return {"signups": len(srcs), "distinct_sources": len(set(srcs))}
+
+
+def is_admin(user_id: int) -> bool:
+    u = get_user(user_id)
+    admins = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
+    return bool(u) and u["email"].lower() in admins
+
+
 def get_user(user_id: int) -> dict | None:
     conn = _conn()
     row = conn.execute(f"SELECT id, email, name FROM users WHERE id={db.P}", (user_id,)).fetchone()

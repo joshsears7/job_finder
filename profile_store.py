@@ -30,10 +30,10 @@ _DEFAULT_PROFILE = {
     "current_location": "",
     # Job search
     "target_roles": [],
-    "target_cities": ["New York", "Remote"],
+    "target_cities": [],
     "target_countries": ["US"],
-    "min_salary": 60000,
-    "max_salary": 120000,
+    "min_salary": 0,
+    "max_salary": 0,
     "salary_type": "annual",
     "open_to_remote": True,
     "open_to_relocate": True,
@@ -42,7 +42,7 @@ _DEFAULT_PROFILE = {
     "target_companies": [],
     "blacklist_companies": [],
     # Profile facts
-    "work_auth": "US Citizen",
+    "work_auth": "",
     "graduation_date": "",
     "school": "",
     "degree": "",
@@ -173,6 +173,12 @@ def get_all_profiles() -> list[tuple[int, str]]:
     return [(r["user_id"], r["name"]) for r in rows]
 
 
+def _ensure_row(conn, user_id: int):
+    # Writers below are UPDATEs; without a row they silently did nothing, which discarded
+    # every profile, stored resume and STAR story for any account other than user 1.
+    conn.execute(f"INSERT OR IGNORE INTO user_profiles (user_id) VALUES ({_db.P})", (user_id,))
+
+
 def get_profile(*, user_id: int) -> dict:
     conn = _connect()
     row = conn.execute(f"SELECT * FROM user_profiles WHERE user_id={_db.P}", (user_id,)).fetchone()
@@ -191,6 +197,7 @@ def save_profile(profile: dict, *, user_id: int):
         data.pop("user_id", None)
         data = {k: v for k, v in data.items() if k in _PROFILE_COLS}
         fields = ", ".join(f"{k}={_db.P}" for k in data)
+        _ensure_row(conn, user_id)
         conn.execute(
             f"UPDATE user_profiles SET {fields} WHERE user_id={_db.P}",
             list(data.values()) + [user_id],
@@ -211,6 +218,7 @@ def get_resume_text(*, user_id: int) -> str:
 def set_resume_text(text: str, *, user_id: int):
     with _db_lock:
         conn = _connect()
+        _ensure_row(conn, user_id)
         conn.execute(
             f"UPDATE user_profiles SET resume_text={_db.P}, updated_at={_db.P} WHERE user_id={_db.P}",
             (text, datetime.now().isoformat(), user_id),
@@ -242,6 +250,7 @@ def set_star_stories(stories: list, *, user_id: int) -> bool:
     with _db_lock:
         conn = _connect()
         try:
+            _ensure_row(conn, user_id)
             conn.execute(
                 f"UPDATE user_profiles SET star_stories={_db.P}, updated_at={_db.P} WHERE user_id={_db.P}",
                 (json.dumps(stories), datetime.now().isoformat(), user_id),
@@ -256,3 +265,14 @@ def set_star_stories(stories: list, *, user_id: int) -> bool:
 
 
 init_profiles()
+
+
+# Structured so search and the scanner can act on it (free text couldn't be filtered on).
+WORK_AUTH_OPTIONS = [
+    "",
+    "US citizen or permanent resident",
+    "Authorized to work, no sponsorship needed",
+    "Will need visa sponsorship",
+]
+
+JOB_TYPE_OPTIONS = ["internship", "full-time", "part-time", "contract", "entry-level", "both"]

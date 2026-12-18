@@ -95,3 +95,24 @@ def test_admin_is_by_id_not_email(all_stores, monkeypatch):
     assert not auth.is_admin(uid)
     monkeypatch.setenv("ADMIN_USER_IDS", str(uid))
     assert auth.is_admin(uid)
+
+
+def test_adzuna_country_routing(monkeypatch):
+    import job_fetcher as jf
+
+    monkeypatch.setattr(jf, "ADZUNA_APP_ID", "id")
+    monkeypatch.setattr(jf, "ADZUNA_APP_KEY", "key")
+    calls = []
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": []}
+
+    monkeypatch.setattr(jf.requests, "get", lambda url, **k: calls.append(url) or R())
+    assert jf.country_for("London") == "gb" and jf.country_for("Boise, ID") == "us"
+    jf.fetch_adzuna("analyst", "London", jf.country_for("London"))
+    jf.fetch_adzuna("analyst", "Dublin", jf.country_for("Dublin"))
+    assert calls == ["https://api.adzuna.com/v1/api/jobs/gb/search/1"]

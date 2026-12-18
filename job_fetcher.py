@@ -2,11 +2,13 @@ import html as _html
 import logging
 import os
 import re
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 
-load_dotenv()
+# Explicit path: the scanner LaunchAgent and Streamlit don't always start in this folder.
+load_dotenv(Path(__file__).parent / ".env")
 
 # ── Fetch warnings ────────────────────────────────────────────────
 # Each fetch function appends (source, reason) on failure so callers
@@ -131,8 +133,42 @@ def _strip_html(html):
 # ── Adzuna ───────────────────────────────────────────────────────
 
 
+# Countries Adzuna runs a job index for (no Ireland or Sweden: adzuna.ie/.se don't exist).
+ADZUNA_COUNTRIES = {
+    "us",
+    "gb",
+    "ca",
+    "au",
+    "nz",
+    "at",
+    "be",
+    "br",
+    "ch",
+    "de",
+    "es",
+    "fr",
+    "in",
+    "it",
+    "mx",
+    "nl",
+    "pl",
+    "sg",
+    "za",
+}
+
+
+def country_for(location: str) -> str:
+    """Adzuna country code for a place: matched against the city presets, else US."""
+    loc = (location or "").lower()
+    for info in CITY_PRESETS.values():
+        name = info["where"].lower()
+        if name and name not in ("remote", "") and name in loc:
+            return info["country"]
+    return "us"
+
+
 def fetch_adzuna(role, where="", country="us", num_results=20):
-    if not (ADZUNA_APP_ID and ADZUNA_APP_KEY):
+    if not (ADZUNA_APP_ID and ADZUNA_APP_KEY) or country not in ADZUNA_COUNTRIES:
         return []
     url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/1"
     params = {
@@ -756,7 +792,7 @@ def fetch_jobs(role, location="", num_results=20):
                 jobs.append(j)
 
     if ADZUNA_APP_ID and ADZUNA_APP_KEY:
-        _add(fetch_adzuna(role, location, "us", num_results))
+        _add(fetch_adzuna(role, location, country_for(location), num_results))
 
     if "charlotte" in location.lower():
         try:

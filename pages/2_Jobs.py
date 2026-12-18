@@ -14,6 +14,7 @@ from job_fetcher import (
     fetch_jobs_multicity,
     get_fetch_warnings,
     has_city_search,
+    min_years_required,
     needs_sponsorship,
     resolve_board,
     says_no_sponsorship,
@@ -397,6 +398,7 @@ st.markdown("---")
 # ── Search Form ────────────────────────────────────────────────────
 import profile_store as _ps
 
+_INTERN_RE = re.compile(r"\b(intern|interns|internship|co-?op)\b", re.I)
 _jprof = _ps.get_profile(user_id=st.session_state.get("active_user_id", 1)) or {}
 _pref_cities = [c.strip() for c in _jprof.get("target_cities", []) if c.strip()]
 _pref_lower = [c.lower() for c in _pref_cities]
@@ -580,6 +582,25 @@ if "jobs" in st.session_state and st.session_state.jobs:
     hide_no_sal = fc4.checkbox(
         "Only show jobs with salary listed", value=False, key="filter_has_sal"
     )
+    _n_intern = sum(1 for j in jobs if _INTERN_RE.search(j.get("title", "")))
+    hide_intern = (
+        st.checkbox(
+            f"Hide {_n_intern} internships",
+            value=str(_jprof.get("job_type", "")).lower() not in ("internship", "both"),
+            key="filter_intern",
+        )
+        if _n_intern
+        else False
+    )
+    _early = str(_jprof.get("job_type", "")).lower() in ("internship", "entry-level", "both")
+    _n_exp = sum(1 for j in jobs if (min_years_required(j.get("description", "")) or 0) >= 4)
+    hide_exp = (
+        st.checkbox(
+            f"Hide {_n_exp} roles asking 4+ years' experience", value=_early, key="filter_exp"
+        )
+        if _n_exp
+        else False
+    )
     _n_nosp = sum(1 for j in jobs if j.get("no_sponsor"))
     hide_nosp = (
         st.checkbox(
@@ -603,6 +624,10 @@ if "jobs" in st.session_state and st.session_state.jobs:
     _no_sal_count = sum(1 for j in jobs if not (j.get("salary_min") or j.get("salary_max")))
 
     def _passes_filters(j):
+        if hide_intern and _INTERN_RE.search(j.get("title", "")):
+            return False
+        if hide_exp and (min_years_required(j.get("description", "")) or 0) >= 4:
+            return False
         if hide_nosp and j.get("no_sponsor"):
             return False
         if hide_stale:

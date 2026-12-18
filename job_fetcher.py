@@ -474,6 +474,20 @@ def says_no_sponsorship(job: dict) -> bool:
     return bool(_NO_SPONSOR.search(job.get("description") or ""))
 
 
+# "7+ years of experience", "5-7 years' experience", "minimum of 4 years in"
+_YEARS_REQ = re.compile(
+    r"(\d{1,2})\s*(?:\+|plus)?\s*(?:-|to|–)?\s*(?:\d{1,2}\s*\+?\s*)?years?['’]?\s+"
+    r"(?:of\s+)?(?:\w+\s+){0,3}(?:experience|exp\b)",
+    re.I,
+)
+
+
+def min_years_required(description: str) -> int | None:
+    nums = [int(m.group(1)) for m in _YEARS_REQ.finditer(description or "")]
+    nums = [n for n in nums if n <= 20]
+    return min(nums) if nums else None
+
+
 # ── Company career pages (Greenhouse / Lever / Ashby public job-board APIs) ──
 # These are the official, keyless feeds companies publish for their own careers pages, so any
 # user can follow specific employers regardless of city or whether a paid job API is configured.

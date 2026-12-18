@@ -274,3 +274,69 @@ def test_change_password(all_stores):
     assert auth.change_password(uid, "longenough1", "newpassword1", source="s")["ok"]
     assert auth.login("pw@x.co", "newpassword1", source="s")["ok"]
     assert not auth.login("pw@x.co", "longenough1", source="s")["ok"]
+
+
+def test_scanner_filters_for_entry_level_jobseeker(all_stores, monkeypatch):
+    import background_scanner as bs
+    import job_fetcher
+    import profile_store
+    import tracker
+
+    uid = 1
+    prof = profile_store.get_profile(user_id=uid)
+    prof.update(
+        {
+            "target_roles": ["Marketing Coordinator"],
+            "target_cities": ["New York", "London", "Remote"],
+            "target_countries": ["US", "UK"],
+            "job_type": "entry-level",
+            "work_auth": "Will need visa sponsorship",
+            "auto_save_threshold": 0,
+        }
+    )
+    profile_store.save_profile(prof, user_id=uid)
+    profile_store.set_resume_text("Marketing coordinator, social media, campaigns", user_id=uid)
+    base = {"company": "Acme", "url": "", "source": "t", "date": "2026-12-18"}
+    feed = [
+        {
+            **base,
+            "id": "ok",
+            "title": "Marketing Coordinator",
+            "location": "New York, NY",
+            "description": "1-2 years of experience in marketing campaigns.",
+        },
+        {
+            **base,
+            "id": "intern",
+            "title": "Marketing Intern",
+            "location": "New York, NY",
+            "description": "campaigns",
+        },
+        {
+            **base,
+            "id": "japan",
+            "title": "Marketing Coordinator",
+            "location": "Tokyo, Japan",
+            "description": "campaigns",
+        },
+        {
+            **base,
+            "id": "senior",
+            "title": "Marketing Coordinator Lead",
+            "location": "Remote",
+            "description": "7+ years of experience required.",
+        },
+        {
+            **base,
+            "id": "nosponsor",
+            "title": "Marketing Coordinator",
+            "location": "New York, NY",
+            "description": "We are unable to sponsor visas.",
+        },
+    ]
+    monkeypatch.setattr(bs, "fetch_jobs", lambda *a, **k: [dict(j) for j in feed], raising=False)
+    monkeypatch.setattr(job_fetcher, "fetch_jobs", lambda *a, **k: [dict(j) for j in feed])
+    monkeypatch.setattr(bs, "_network_up", lambda: True)
+    bs.run_scan(uid, desktop_notify=False)
+    saved = {a["job_id"] for a in tracker.get_all(user_id=uid)}
+    assert saved == {"ok"}, saved

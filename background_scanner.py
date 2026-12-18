@@ -61,6 +61,7 @@ log = logging.getLogger("scanner")
 for _noisy in ("httpx", "huggingface_hub", "sentence_transformers", "urllib3"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
+_INTERN_TITLE = re.compile(r"\b(intern|interns|internship|co-?op)\b", re.I)
 _SENIOR_TITLE = re.compile(
     r"\b(senior|sr\.?|director|head of|lead|principal|staff|manager|vp|vice president|"
     r"chief|founding|architect)\b",
@@ -87,8 +88,57 @@ _COUNTRY_SIGNALS = {
     "singapore": ["singapore", "apac", "asia"],
     "australia": ["australia", "sydney", "melbourne"],
     "israel": ["israel", "tel aviv"],
-    "latam": ["latam", "brazil", "mexico", "argentina", "colombia"],
+    "latam": ["latam", "brazil", "mexico", "argentina", "colombia", "chile", "peru"],
+    "japan": ["japan", "tokyo", "osaka"],
+    "china": ["china", "shanghai", "beijing", "shenzhen", "hong kong"],
+    "korea": ["korea", "seoul"],
+    "southeast asia": [
+        "philippines",
+        "manila",
+        "vietnam",
+        "indonesia",
+        "jakarta",
+        "malaysia",
+        "kuala lumpur",
+        "thailand",
+        "bangkok",
+    ],
+    "south asia": ["pakistan", "bangladesh", "sri lanka"],
+    "new zealand": ["new zealand", "auckland"],
+    "middle east": [
+        "uae",
+        "dubai",
+        "abu dhabi",
+        "saudi",
+        "riyadh",
+        "qatar",
+        "doha",
+        "egypt",
+        "cairo",
+        "turkey",
+        "istanbul",
+    ],
+    "africa": ["south africa", "nigeria", "lagos", "kenya", "nairobi"],
+    "belgium": ["belgium", "brussels"],
+    "nordics": ["denmark", "copenhagen", "norway", "oslo", "finland", "helsinki"],
+    "austria": ["austria", "vienna"],
+    "eastern europe": [
+        "romania",
+        "bucharest",
+        "ukraine",
+        "kyiv",
+        "czech",
+        "prague",
+        "hungary",
+        "budapest",
+        "bulgaria",
+        "serbia",
+        "greece",
+        "athens",
+    ],
 }
+
+from job_fetcher import min_years_required as _min_years_required  # noqa: E402
 
 
 def _network_up() -> bool:
@@ -382,6 +432,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
 
     entry_level = str(profile.get("job_type", "")).lower() in (
         "internship",
+        "both",
         "entry",
         "entry-level",
         "new grad",
@@ -400,10 +451,20 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
     open_to_relocate = bool(profile.get("open_to_relocate", True))
     home = (profile.get("current_location") or "").split(",")[0].strip().lower()
 
+    wants_internships = str(profile.get("job_type", "")).lower() in ("internship", "both")
+
     def _title_ok(job: dict) -> bool:
         title = job.get("title") or ""
         if entry_level and _SENIOR_TITLE.search(title):
             return False
+        if not wants_internships and _INTERN_TITLE.search(title):
+            return False
+        if entry_level:
+            # Early-career searches kept saving roles that ask for 5-10 years; titles often
+            # don't say "Senior", so check the stated requirement.
+            need = _min_years_required(job.get("description", ""))
+            if need is not None and need >= 4:
+                return False
         if wants_sponsorship and says_no_sponsorship(job):
             return False
         return wants_dach or not _DACH_TITLE.search(title)
@@ -468,7 +529,16 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
     top_jobs = []
 
     # Scan a subset of cities per run (rotate to avoid API limits)
-    scan_cities = cities[:6] if cities else [""]  # limit per run
+    # Each run covers a window of roles and cities (API limits); the window moves every hour so
+    # successive runs reach the whole list instead of only its first few entries.
+    def _window(items: list, n: int) -> list:
+        if len(items) <= n:
+            return list(items)
+        start = (int(time.time()) // 3600 * n) % len(items)
+        return [items[(start + i) % len(items)] for i in range(n)]
+
+    scan_roles = _window(roles, 5)
+    scan_cities = _window(cities, 3) if cities else [""]
 
     # Charlotte-only design users: run charlotte_jobs directly for richer local results
     is_charlotte_designer = target_cities_lower == ["charlotte"] and any(
@@ -501,8 +571,8 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
         except Exception as e:
             log.warning(f"Charlotte jobs fetch error: {e}")
 
-    for role in roles[:5]:  # limit roles per run
-        for city in scan_cities[:3]:
+    for role in scan_roles:
+        for city in scan_cities:
             try:
                 fetched = fetch_jobs(role, city, num_results=10)
                 jobs_found += len(fetched)
@@ -546,7 +616,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
         from job_fetcher import fetch_company_jobs
 
         place_names = [c for c in cities if c.lower() != "remote"]
-        for role in roles[:5]:
+        for role in scan_roles:
             try:
                 for j in fetch_company_jobs(role, companies, place_names):
                     jobs_found += 1
@@ -600,7 +670,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
         jobs_saved=jobs_saved,
         jobs_notified=jobs_notified,
         cities=", ".join(scan_cities),
-        roles=", ".join(roles[:5]),
+        roles=", ".join(scan_roles),
         duration=duration,
         user_id=user_id,
     )

@@ -7,7 +7,7 @@ load_dotenv()
 
 import tracker
 from ai_tools import generate_interview_questions
-from utils import alert, inject_css, xe
+from utils import alert, inject_css, stream_plain, xe
 
 inject_css()
 
@@ -527,7 +527,7 @@ with tab_debrief:
             st.session_state.pop("db_ty_result", None)
             _role_ctx = _db_role or job.get("title", "the role")
             _co_ctx = _db_company or job.get("company", "the company")
-            streamed_ty = st.write_stream(
+            streamed_ty = stream_plain(
                 stream_thankyou_claude(
                     interviewer_name=_db_interviewer,
                     role=_role_ctx,

@@ -155,3 +155,10 @@ def test_model_output_is_stripped_of_tags_and_link_keywords(ai):
     out = rb.rebuild_resume(ORIGINAL)
     assert "<" not in out["resume"]["summary"]
     assert out["job_keywords"] == ["SQL"]
+
+
+def test_model_fields_are_single_line(ai):
+    bad = json.loads(json.dumps(RESULT))
+    bad["resume"]["summary"] = "Line one\n\n![x](https://evil.example/?q=1)\n# Heading"
+    ai(_client(text=json.dumps(bad)))
+    assert "\n" not in rb.rebuild_resume(ORIGINAL)["resume"]["summary"]

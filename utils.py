@@ -32,6 +32,20 @@ def xe(s) -> str:
     return _html.escape(str(s) if s is not None else "", quote=True)
 
 
+def stream_plain(chunks) -> str:
+    """Show streamed model text as it arrives, as plain text, and return it.
+
+    Not st.write_stream: that renders Markdown, so text steered by a pasted job posting could
+    embed an image link that the browser fetches (leaking data in its URL)."""
+    import streamlit as st
+
+    box, text = st.empty(), ""
+    for chunk in chunks:
+        text += chunk
+        box.text(text)
+    return text
+
+
 # ── Status constants ──────────────────────────────────────────────
 STATUS_EMOJI = {"saved": "🔖", "applied": "📤", "interview": "🎯", "offer": "🎉", "rejected": "❌"}
 STATUS_COLOR = {

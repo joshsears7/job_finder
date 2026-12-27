@@ -89,7 +89,9 @@ def render(profile: dict, *, job: dict | None = None, k: str = "rb"):
                 + ", ".join(_md(t) for t in still[:12])
             )
 
-    d1, d2, d3, d4 = st.columns(4)
+    cols = st.columns(4 if job is None else 3)
+    d1, d2, d4 = cols[0], cols[1], cols[-1]
+    d3 = cols[2] if job is None else None
     fname = re.sub(r"[^A-Za-z0-9]+", "_", r["name"]).strip("_") or "resume"
     d1.download_button(
         "Download Word",
@@ -161,14 +163,15 @@ def render(profile: dict, *, job: dict | None = None, k: str = "rb"):
             f"<div><b>{xe(g['category'])}:</b> {xe(', '.join(g['items']))}</div>"
             for g in r["skills"]
         )
-        st.markdown(
+        # st.html, not st.markdown: values are HTML-escaped, and Markdown (image links that would
+        # be fetched) must not be parsed in model text either.
+        st.html(
             "<div class='card' style='padding:20px 24px;line-height:1.55;font-size:13.5px'>"
             f"<div style='font-size:20px;font-weight:800'>{xe(r['name'])}</div>"
             f"<div style='color:#93c5fd'>{xe(r['headline'])}</div>"
             f"<div style='color:#94a3b8;font-size:12px'>{xe(' | '.join(r['contact']))}</div>"
             f"<div style='margin-top:12px'>{xe(r['summary'])}</div>{exp}"
             f"<div style='margin-top:12px'>{skills}</div></div>",
-            unsafe_allow_html=True,
         )
         with st.expander("Copy as plain text"):
             st.code(new_text, language=None)

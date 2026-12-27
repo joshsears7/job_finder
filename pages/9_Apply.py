@@ -12,7 +12,7 @@ from claude_ai import (
     stream_cover_letter_claude,
     stream_thankyou_claude,
 )
-from utils import alert, inject_css, xe
+from utils import alert, inject_css, stream_plain, xe
 
 inject_css()
 _log = logging.getLogger(__name__)
@@ -116,7 +116,7 @@ letter = letters.get(job["id"], "")
 cl_label = "Write a new version" if letter else "Write my cover letter"
 if st.button(cl_label, key=f"ap_cl_go_{job['id']}", type="secondary" if letter else "primary"):
     with st.spinner("Writing your cover letter..."):
-        letter = st.write_stream(stream_cover_letter_claude(profile, job))
+        letter = stream_plain(stream_cover_letter_claude(profile, job))
     if get_last_error():
         st.error(get_last_error())
     else:
@@ -172,7 +172,7 @@ with st.expander("Thank-you note (after the interview)"):
     )
     if st.button("Write thank-you note", key="ap_ty_go", disabled=not (who and topics)):
         with st.spinner("Writing your note..."):
-            note = st.write_stream(
+            note = stream_plain(
                 stream_thankyou_claude(
                     interviewer_name=who,
                     role=job["title"],

@@ -71,7 +71,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 179 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 180 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -146,3 +146,6 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
   "Apply kit" opens it). Don't re-add them to Jobs or Write. Saved jobs store `description`.
 - Writing prompts output only the text the user sends (no notes to the user) and use only facts
   from the resume; pass the full resume/posting (12000/8000 chars), not 1500-3000 excerpts.
+- Show streamed model text with `utils.stream_plain`, never `st.write_stream` (Markdown: a posting
+  could steer the model into an image link the browser fetches). Model text in HTML cards goes
+  through `st.html` with `xe()` values, not `st.markdown(..., unsafe_allow_html=True)`.

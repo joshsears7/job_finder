@@ -15,7 +15,7 @@ from linkedin_editor import (
     rewrite_bullets_for_linkedin,
     skills_to_add,
 )
-from utils import alert, chip, inject_css, progress_bar, score_badge, score_color, xe
+from utils import alert, chip, inject_css, progress_bar, score_badge, score_color, stream_plain, xe
 
 inject_css()
 
@@ -220,7 +220,7 @@ with tab_about:
 
         if gen_about_btn:
             st.caption("Claude Sonnet is writing your About section…")
-            streamed = st.write_stream(stream_about_claude(profile, tr_ab))
+            streamed = stream_plain(stream_about_claude(profile, tr_ab))
             st.session_state["li_about"] = streamed
             about = streamed
             st.rerun()

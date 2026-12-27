@@ -1160,12 +1160,18 @@ def _dashboard_impl():
             st.session_state["_skip_autoload"] = True
             st.rerun()
 
-        dash_tab1, dash_tab2, dash_tab3 = st.tabs(
-            ["Resume Health", "Job Matches", "Today's Actions"]
-        )
+        # Today first: what to do now is the point of a dashboard; resume detail lives on Resume.
+        dash_tab3, dash_tab2, dash_tab1 = st.tabs(["Today", "Job Matches", "Resume Health"])
 
         # ──────── TAB 1: Resume Health ────────────────────────────
         with dash_tab1:
+            _cta_l, _cta_r = st.columns([4, 1])
+            _cta_l.caption(
+                "Want it stronger? The AI rebuild rewrites your whole resume, tailored to a job "
+                "if you like, and exports Word or PDF."
+            )
+            if _cta_r.button("Rebuild with AI", key="dash_rebuild", use_container_width=True):
+                st.switch_page("pages/1_Resume.py")
             c1, c2, c3, c4 = st.columns(4)
             c1.markdown(
                 f"<div class='card' style='text-align:center;padding-bottom:20px'>"

@@ -62,6 +62,13 @@ with tab_qs:
     for j in st.session_state.get("jobs", []):
         _jobs.append({**j, "key": j["id"], "label": f"{j['title']} @ {j['company']} (search)"})
     _jobs.sort(key=lambda j: "(interviewing)" not in j["label"])
+    _pre = st.session_state.pop("iq_prefill_job", None)
+    if _pre:
+        _jobs = [j for j in _jobs if j["key"] != _pre["id"]]
+        _jobs.insert(
+            0, {**_pre, "key": _pre["id"], "label": f"{_pre['title']} @ {_pre['company']}"}
+        )
+        st.session_state["iq_pick"] = 0
     _labels = [j["label"] for j in _jobs] + ["Another job (type it in)"]
     _pick = st.selectbox(
         "Interview for", range(len(_labels)), format_func=lambda i: _labels[i], key="iq_pick"

@@ -9,8 +9,8 @@ inject_css()
 
 st.markdown(
     "<div class='page-title'>Company Research</div>"
-    "<div class='page-sub'>Agentic intelligence: news, funding, tech stack, hiring velocity, "
-    "culture signals, and a tailored talking-points brief — all synthesized by Claude Sonnet.</div>",
+    "<div class='page-sub'>A brief on one employer before you apply or interview: what they do, "
+    "recent news, who they're hiring, and talking points tied to your resume.</div>",
     unsafe_allow_html=True,
 )
 
@@ -20,6 +20,10 @@ profile = st.session_state.get("resume")
 st.markdown("<div class='section-tag'>Company Details</div>", unsafe_allow_html=True)
 
 prefill = st.session_state.pop("research_company_prefill", None)
+if prefill:
+    # Keyed widgets keep their old session value and ignore value=, so set the keys directly.
+    st.session_state["cr_company"] = prefill.get("company", "")
+    st.session_state["cr_role"] = prefill.get("role", "")
 
 c1, c2, c3 = st.columns([2, 2, 2])
 company_name = c1.text_input(
@@ -160,7 +164,7 @@ m3.markdown(
 )
 m4.markdown(
     f"<div style='{_metric_style}'>"
-    f"<div style='font-size:22px;font-weight:900;color:#7c3aed'>{xe(str(hiring.get('open_roles', '—')))}</div>"
+    f"<div style='font-size:22px;font-weight:900;color:#7c3aed'>{xe(str(hiring.get('open_roles') or '—'))}</div>"
     f"<div style='font-size:11px;color:#64748b;margin-top:2px'>Open Roles</div>"
     f"</div>",
     unsafe_allow_html=True,
@@ -338,7 +342,14 @@ with tab_tech:
             "<div class='section-tag' style='margin-top:18px'>Current Open Roles</div>",
             unsafe_allow_html=True,
         )
-        st.caption(f"{hiring.get('open_roles', 0)} active postings detected via Jobicy.")
+        st.caption(
+            f"{hiring.get('open_roles', 0)} open roles on their {hiring.get('source', 'careers page')}"
+            + (
+                " · showing ones that match your target role"
+                if hiring.get("matching_roles")
+                else ""
+            )
+        )
         for r_title in hiring_roles:
             st.markdown(
                 f"<div style='padding:6px 0;border-bottom:1px solid #1e293b;"

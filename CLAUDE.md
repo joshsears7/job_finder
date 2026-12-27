@@ -44,7 +44,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `auth.py` | bcrypt password hashing, user accounts — dual-backend via db.py |
 | `eval_engine.py` | LLM output quality scoring — grounding, specificity, relevance, tone |
 | `ab_testing.py` | Resume A/B outcome tracking with response rate correlation |
-| `company_research.py` | Agentic company intel — news, funding, HN, tech stack, hiring velocity |
+| `company_research.py` | Company brief — Google News (12 mo), recent HN, site tech stack, open roles from the company's careers feed, Sonnet synthesis |
 | `mcp_server.py` | MCP server — 7 tools for Claude Desktop / Cursor integration |
 | `career_level.py` | Career level detection (entry/mid/senior/executive) |
 | `pdf_export.py` | Resume report + writing output PDF generation |
@@ -59,7 +59,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | File | Page |
 |------|------|
 | `1_Resume.py` | Resume — Rebuild with AI (full rewrite + Word/PDF), Review, Bullet Coach, Edit & Versions |
-| `2_Jobs.py` | Job Search — multi-source search, filters, fit scoring |
+| `2_Jobs.py` | Find Jobs — search, filters, fit scoring; card actions open Apply / Company / Interview with the job |
 | `3_LinkedIn.py` | LinkedIn — AI profile review (vs resume), headlines, About, messages, skills |
 | `4_Write.py` | Write — application questions, outreach emails, offer comparison, search strategy |
 | `5_Interview.py` | Interview Prep — AI prep pack per job + graded practice, STAR stories, salary scripts, debrief |
@@ -68,11 +68,11 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `8_Profile.py` | My Profile — preferences, scanner config, job alerts |
 | `9_Apply.py` | Apply — one job: tailored resume (rebuild_ui) + cover letter + track applied + thank-you |
 | `10_Stats.py` | Platform Stats — usage events, AI output quality; admin only |
-| `11_Company.py` | Company Research — agentic Claude Sonnet dossier |
+| `11_Company.py` | Company Research — one-employer brief (job cards prefill it) |
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 184 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 187 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -156,3 +156,8 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
   in the nav: a page URL works without a nav entry.
 - Streamlit expanders re-mount closed when element positions shift between runs; after an action
   that adds a results section (e.g. building the prep pack), `st.rerun()` before showing it.
+- Job cards don't host their own copies of other pages: Research / Prep interview / Apply kit set a
+  prefill in session state and `st.switch_page`. Pages taking a prefill write it into the keyed
+  widgets' session keys (keyed widgets ignore `value=` after the first run).
+- Company hiring data comes from the company's own careers feed (`job_fetcher.resolve_board`);
+  Jobicy's company filter is ignored by their API. No Crunchbase/Glassdoor scraping (blocked).

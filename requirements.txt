@@ -1,5 +1,5 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
-streamlit>=1.32.0,<2.0.0
+streamlit>=1.51.0,<2.0.0
 psycopg2-binary>=2.9.0,<3.0.0
 pdfplumber>=0.10.0,<1.0.0
 python-docx>=1.1.0,<2.0.0
@@ -7,11 +7,11 @@ requests>=2.31.0,<3.0.0
 python-dotenv>=1.0.0,<2.0.0
 anthropic>=0.50.0,<1.0.0
 torch>=2.2.0,<3.0
-transformers>=4.35.0,<5.0
-sentence-transformers>=2.7.0,<3.0
+transformers>=5.25.0,<6.0  # <5.25 has model-loading RCE advisories
+sentence-transformers>=5.6.0,<7.0  # <5.6 bypasses trust_remote_code
 fpdf2>=2.7.0,<3.0.0
 bcrypt>=4.1.0,<5.0.0
-chromadb>=0.4.0,<0.6
+chromadb>=1.5.0,<2.0  # matches local; embedded use only, server advisories N/A
 pydantic>=2.0.0,<3.0.0
 fastapi>=0.109.0,<1.0.0
 uvicorn>=0.27.0,<1.0.0

@@ -72,7 +72,7 @@ def _render_rebuild():
     if flagged:
         st.warning(
             "Check before sending: the rebuild mentions "
-            + ", ".join(flagged[:6])
+            + ", ".join(_md(f) for f in flagged[:6])
             + ", which isn't in your original resume. Edit or remove it if it isn't accurate."
         )
 
@@ -84,7 +84,10 @@ def _render_rebuild():
         m1.metric("Job's key terms in your resume: before", f"{len(had)} of {len(kws)}")
         m2.metric("After", f"{len(now)} of {len(kws)}", f"{len(now) - len(had):+d}")
         if still:
-            st.caption("Still missing (add only if true; then rebuild): " + ", ".join(still[:12]))
+            st.caption(
+                "Still missing (add only if true; then rebuild): "
+                + ", ".join(_md(k) for k in still[:12])
+            )
 
     d1, d2, d3, d4 = st.columns(4)
     fname = re.sub(r"[^A-Za-z0-9]+", "_", r["name"]).strip("_") or "resume"
@@ -133,10 +136,14 @@ def _render_rebuild():
         vault = _load_vault()
         from datetime import datetime as _dt
 
-        name = (role or "Rebuilt") + " " + _dt.now().strftime("%Y-%m-%d %H:%M")
+        name = (
+            (re.sub(r"[^\w .,&/()+-]", "", role)[:60].strip() or "Rebuilt")
+            + " "
+            + _dt.now().strftime("%Y-%m-%d %H:%M")
+        )
         vault[name] = {"text": new_text, "score": 0, "saved": name[-16:-6]}
         _save_vault(vault)
-        st.success(f"Saved as '{name}' in Edit & Versions.")
+        st.success(f"Saved as '{_md(name)}' in Edit & Versions.")
 
     left, right = st.columns([3, 2])
     with left:
@@ -337,7 +344,7 @@ with tab_edit:
     if _active_ver:
         st.markdown(
             f"<div style='font-size:12px;color:#7c3aed;font-weight:600;margin-top:4px'>"
-            f"Active version: <b>{_active_ver}</b> — jobs you save will be tagged with this version</div>",
+            f"Active version: <b>{xe(_active_ver)}</b> — jobs you save will be tagged with this version</div>",
             unsafe_allow_html=True,
         )
     if vault:
@@ -354,7 +361,7 @@ with tab_edit:
                 )
                 _row_left, _row_right, _row_del = st.columns([4, 2, 1])
                 _row_left.markdown(
-                    f"<div style='padding:6px 0'><b style='font-size:13px'>{_vn}</b>"
+                    f"<div style='padding:6px 0'><b style='font-size:13px'>{xe(_vn)}</b>"
                     f"<span style='color:#94a3b8;font-size:11px;margin-left:8px'>saved {_vd.get('saved', '')} · score {_vd.get('score', 0)}%</span></div>",
                     unsafe_allow_html=True,
                 )
@@ -612,7 +619,7 @@ with tab_bullets:
                     f"font-size:13px;border-left:3px solid #2563eb;color:#93c5fd;line-height:1.6'>"
                     f"<span style='font-weight:700;font-size:11px;text-transform:uppercase;"
                     f"letter-spacing:.06em;color:#3b82f6;display:block;margin-bottom:3px'>Suggested rewrite</span>"
-                    f"{b['suggestion']}</div>"
+                    f"{xe(b['suggestion'])}</div>"
                     f"</div>",
                     unsafe_allow_html=True,
                 )

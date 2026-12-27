@@ -29,7 +29,8 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `resume_editor.py` | Bullet scoring, buzzword detection, section analysis, metric differentiation |
 | `scorer.py` | Semantic job scoring — sentence-transformers + keyword fallback |
 | `tracker.py` | Application pipeline — thread-safe, dual-backend via db.py |
-| `claude_ai.py` | All Claude API calls — Haiku for speed, Sonnet for quality, streaming |
+| `claude_ai.py` | Claude API calls (Haiku 4.5 / Sonnet 4.6, not yet migrated), quota, streaming |
+| `resume_builder.py` | Full resume rebuild (Opus 5.5, structured outputs, server-side fallback) + DOCX/PDF renderers + fact check |
 | `writing_suite.py` | 23-tool writing suite — Claude-first, template fallback |
 | `ai_tools.py` | ATS scanner, skill gap analysis, interview question generation |
 | `job_fetcher.py` | Multi-source job search — Adzuna, Jobicy, Muse, Remotive, Arbeitnow |
@@ -55,7 +56,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 ### Pages (pages/)
 | File | Page |
 |------|------|
-| `1_Resume.py` | Resume Analyzer — upload, score, bullet coach, tailor, vault |
+| `1_Resume.py` | Resume — Rebuild with AI (full rewrite + Word/PDF), Review, Bullet Coach, Edit & Versions |
 | `2_Jobs.py` | Job Search — multi-source search, filters, fit scoring |
 | `3_LinkedIn.py` | LinkedIn Optimizer — headlines, about, cold DMs, salary negotiation |
 | `4_Write.py` | Writing Suite — 23 AI writing tools |
@@ -69,7 +70,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 163 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 173 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -130,3 +131,10 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 - `.github/workflows/keepalive.yml` wakes the Community Cloud app every 6h (it sleeps after 12h idle).
 - No `except Exception: pass`: log it (`logging.getLogger(__name__).warning(..., exc_info=True)`) or catch the
   specific expected exception.
+- Resume rebuild (`resume_builder.py`): never-invent rule in the prompt, then `unsupported_claims`
+  flags numbers/skills not in the original on the page. Keep both. Model output passes `_clean`
+  (tags, link keywords stripped) and is still escaped (`xe`/`_md`) wherever it renders.
+- Rebuilds use the heavy quota (`_ai_quota_block(heavy=True)`: guest 2/day, new 3, user 10,
+  global 150), on top of the per-call buckets. Any new top-model call should use it too.
+- Job descriptions: `_strip_html` decodes entities before stripping (Jobicy double-escapes);
+  descriptions are capped at 8000 chars, not 2000 (requirements sections were cut).

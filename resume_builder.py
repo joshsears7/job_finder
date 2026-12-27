@@ -121,8 +121,12 @@ def rebuild_resume(
     )
 
     try:
-        with client.messages.stream(
+        # Server-side fallback: if a safety classifier declines, the API retries on a suitable
+        # model instead of failing the rebuild. Passed via extra_body so older SDK pins work.
+        with client.beta.messages.stream(
             model=MODEL,
+            betas=["server-side-fallback-2026-07-01"],
+            extra_body={"fallbacks": "default"},
             max_tokens=32000,
             system=[{"type": "text", "text": _SYSTEM, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": "\n\n".join(parts)}],
@@ -145,11 +149,12 @@ def rebuild_resume(
         return None
     text = next((b.text for b in msg.content if b.type == "text"), "")
     try:
-        return Rebuild.model_validate(json.loads(text)).model_dump()
+        out = _clean(Rebuild.model_validate(json.loads(text)).model_dump())
     except Exception:
         _log.warning("resume rebuild returned invalid JSON", exc_info=True)
         claude_ai._last_error = "The AI returned an unreadable result. Please try again."
         return None
+    return out
 
 
 def _schema() -> dict:
@@ -452,3 +457,22 @@ def keyword_coverage(text: str, keywords: list[str]) -> tuple[list[str], list[st
         hit = re.search(r"(?<![a-z0-9])" + re.escape(k.lower()) + r"(?![a-z0-9])", low)
         (covered if hit else missing).append(k)
     return covered, missing
+
+
+def _clean(node):
+    # Model output becomes the user's saved resume and is shown in Markdown/HTML widgets, and a
+    # pasted job posting can steer it: drop tags, and drop keywords that are links or prose.
+    if isinstance(node, dict):
+        out = {k: _clean(v) for k, v in node.items()}
+        if "job_keywords" in out:
+            out["job_keywords"] = [
+                k
+                for k in out["job_keywords"]
+                if len(k) <= 60 and "://" not in k and "www." not in k
+            ]
+        return out
+    if isinstance(node, list):
+        return [_clean(v) for v in node]
+    if isinstance(node, str):
+        return re.sub(r"<[^>]*>", "", node).strip()
+    return node

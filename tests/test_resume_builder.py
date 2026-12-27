@@ -73,7 +73,7 @@ def _client(stop_reason="end_turn", text=json.dumps(RESULT), seen=None):
             )
         )
 
-    return SimpleNamespace(messages=SimpleNamespace(stream=stream))
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
 
 
 @pytest.fixture
@@ -96,6 +96,7 @@ def test_rebuild_sends_full_text_and_schema_and_parses(ai):
     assert "We need SQL and Tableau." in sent and len(sent) > 12000  # not cut to 3000 chars
     assert seen["model"] == rb.MODEL
     assert seen["output_config"]["format"]["type"] == "json_schema"
+    assert seen["extra_body"] == {"fallbacks": "default"}
 
 
 @pytest.mark.parametrize(
@@ -144,3 +145,13 @@ def test_documents_render_and_text_reparses():
     from resume_parser import parse_resume
 
     assert parse_resume(rb.to_text(RESUME))["name"] == "Sam Lee"
+
+
+def test_model_output_is_stripped_of_tags_and_link_keywords(ai):
+    bad = json.loads(json.dumps(RESULT))
+    bad["resume"]["summary"] = "Analyst <img src=x onerror=alert(1)>who ships."
+    bad["job_keywords"] = ["SQL", "see https://evil.example", "x" * 80]
+    ai(_client(text=json.dumps(bad)))
+    out = rb.rebuild_resume(ORIGINAL)
+    assert "<" not in out["resume"]["summary"]
+    assert out["job_keywords"] == ["SQL"]

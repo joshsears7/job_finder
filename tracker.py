@@ -37,6 +37,7 @@ def init_db():
             salary_min     REAL,
             salary_max     REAL,
             resume_version TEXT,
+            description    TEXT,
             user_id        INTEGER DEFAULT 1,
             UNIQUE (job_id, user_id)
         )
@@ -44,6 +45,8 @@ def init_db():
     )
     db.add_column_if_missing(conn, "applications", "resume_version", "TEXT")
     db.add_column_if_missing(conn, "applications", "user_id", "INTEGER DEFAULT 1")
+    # Before the per-user rebuild below, which copies _APPLICATIONS_COLS (description included).
+    db.add_column_if_missing(conn, "applications", "description", "TEXT")
     _migrate_per_user_unique(conn, "applications", "job_id", _APPLICATIONS_DDL, _APPLICATIONS_COLS)
     db.create_table(
         conn,
@@ -97,13 +100,14 @@ _APPLICATIONS_DDL = """
         salary_min     REAL,
         salary_max     REAL,
         resume_version TEXT,
+        description    TEXT,
         user_id        INTEGER DEFAULT 1,
         UNIQUE (job_id, user_id)
     )
 """
 _APPLICATIONS_COLS = (
     "id, job_id, title, company, location, url, score, source, status, date_saved, "
-    "date_applied, notes, salary_min, salary_max, resume_version, user_id"
+    "date_applied, notes, salary_min, salary_max, resume_version, description, user_id"
 )
 _VAULT_DDL = """
     CREATE TABLE {name} (
@@ -165,8 +169,8 @@ def save_job(job, score=0, resume_version=None, *, user_id: int):
         cur = conn.execute(
             f"""
             INSERT OR IGNORE INTO applications
-                (job_id, title, company, location, url, score, source, status, date_saved, salary_min, salary_max, resume_version, user_id)
-            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},'saved',{db.P},{db.P},{db.P},{db.P},{db.P})
+                (job_id, title, company, location, url, score, source, status, date_saved, salary_min, salary_max, resume_version, description, user_id)
+            VALUES ({db.P},{db.P},{db.P},{db.P},{db.P},{db.P},{db.P},'saved',{db.P},{db.P},{db.P},{db.P},{db.P},{db.P})
         """,
             (
                 job["id"],
@@ -180,6 +184,7 @@ def save_job(job, score=0, resume_version=None, *, user_id: int):
                 job.get("salary_min"),
                 job.get("salary_max"),
                 resume_version,
+                (job.get("description") or "")[:8000],
                 user_id,
             ),
         )

@@ -304,37 +304,6 @@ def _draft_referral_ask(contact, job, profile):
     )
 
 
-def _generate_targeted_bullets(profile, job, missing_kw):
-    templates = {
-        "data analysis": "Analyzed {ctx} data sets using Python and Excel, extracting insights to support {out} decisions — add: [X% efficiency gain or key finding]",
-        "sql": "Queried relational databases using SQL to aggregate and transform {ctx} data for {out} reporting — add: [table/dataset size or time saved]",
-        "excel": "Built {ctx} Excel models with pivot tables and dynamic formulas to track {out} KPIs — add: [hours saved or decision supported]",
-        "project management": "Coordinated {ctx} project timeline and cross-functional communication, ensuring on-time delivery of {out} deliverables — add: [team size, deadline met]",
-        "python": "Automated {ctx} workflow in Python, eliminating manual processing for {out} operations — add: [X hours/week saved]",
-        "financial modeling": "Developed {ctx} financial projection models in Excel to evaluate {out} scenarios for stakeholder decisions — add: [$ amount modeled]",
-        "research": "Conducted {ctx} market and competitive research, synthesizing findings into actionable {out} recommendations — add: [number of sources, audience]",
-        "leadership": "Led {ctx} initiative with {out} team members, setting milestones, delegating tasks, and resolving blockers — add: [outcome or impact]",
-        "communication": "Presented {ctx} analysis findings to {out}, translating complex data into clear, decision-ready insights — add: [audience size]",
-        "collaboration": "Partnered with {ctx} stakeholders to align on {out} requirements and deliver project outcomes on schedule — add: [team size or result]",
-    }
-    ctxs = ["client-facing", "key operational", "cross-functional", "strategic"]
-    outs = ["business", "financial", "marketing", "operational"]
-    lines = []
-    for i, kw in enumerate(missing_kw[:3]):
-        kw_l = kw.lower()
-        tmpl = next(
-            (t for k, t in templates.items() if k in kw_l or kw_l in k),
-            "Applied {ctx} skills to {out} project, driving measurable impact — add: [specific metric]",
-        )
-        line = tmpl.format(ctx=ctxs[i % len(ctxs)], out=outs[i % len(outs)])
-        lines.append(f"• {line[0].upper()}{line[1:]}")
-    if not lines:
-        lines = [
-            "• No specific missing keywords identified — your resume already aligns well with this role."
-        ]
-    return "\n\n".join(lines)
-
-
 # ── Semantic Search (ChromaDB) ─────────────────────────────────────
 with st.expander(
     "🔍 Semantic Search — search indexed jobs by meaning, not keywords", expanded=False
@@ -904,31 +873,15 @@ if "jobs" in st.session_state and st.session_state.jobs:
             if _jurl2.startswith(("https://", "http://")):
                 st.link_button("Apply ↗", _jurl2, use_container_width=True)
         with cc:
-            is_active_pkg = st.session_state.get("apply_pkg_id") == j["id"]
-            btn_label = "Package ✓" if is_active_pkg else "Apply Package"
             if st.button(
-                btn_label,
+                "Apply kit",
                 key=f"cl_{j['id']}",
                 use_container_width=True,
-                type="primary" if is_active_pkg else "secondary",
+                type="primary",
+                help="Tailored resume + cover letter for this job",
             ):
-                if is_active_pkg:
-                    for k in [
-                        "apply_pkg_id",
-                        "apply_pkg_job",
-                        "pkg_ats",
-                        "pkg_ats_id",
-                        "pkg_cl",
-                        "pkg_ty",
-                        "pkg_bullets",
-                    ]:
-                        st.session_state.pop(k, None)
-                else:
-                    st.session_state.apply_pkg_id = j["id"]
-                    st.session_state.apply_pkg_job = j
-                    for k in ["pkg_ats", "pkg_ats_id", "pkg_cl", "pkg_ty", "pkg_bullets"]:
-                        st.session_state.pop(k, None)
-                st.rerun()
+                st.session_state.apply_pkg_job = j
+                st.switch_page("pages/9_Apply.py")
         with cd:
             if st.button("🏢 Research", key=f"rc_{j['id']}", use_container_width=True):
                 st.session_state[f"show_co_{j['id']}"] = not st.session_state.get(
@@ -956,19 +909,6 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 st.session_state[f"show_sim_{j['id']}"] = not st.session_state.get(
                     f"show_sim_{j['id']}", False
                 )
-
-        if profile and j.get("description", "").strip():
-            with btn_row2[3]:
-                if st.button(
-                    "Tailor resume",
-                    key=f"tr_{j['id']}",
-                    use_container_width=True,
-                    help="Rebuild your resume for this posting",
-                ):
-                    st.session_state["rb_jd"] = j["description"]
-                    st.session_state["rb_role"] = j.get("title", "")
-                    st.session_state.pop("rb_result", None)
-                    st.switch_page("pages/1_Resume.py")
 
         if st.session_state.get(f"show_sim_{j['id']}"):
             try:
@@ -1312,202 +1252,3 @@ if "jobs" in st.session_state and st.session_state.jobs:
                         )
             else:
                 st.caption("Click above to load the latest job market headlines.")
-
-    # ── Apply Package panel ──────────────────────────────────────
-    pkg_job = st.session_state.get("apply_pkg_job")
-    if pkg_job:
-        from ai_tools import ats_scan as _ats_scan
-        from ai_tools import generate_cover_letter
-        from writing_suite import generate as ws_generate
-
-        st.markdown(
-            f"<div class='pkg-banner'>"
-            f"<div><div style='color:#fff;font-weight:900;font-size:1.1rem'>📦 Apply Package</div>"
-            f"<div style='color:#93c5fd;font-size:13px'>{xe(pkg_job['title'])} @ {xe(pkg_job['company'])} · {xe(pkg_job.get('location', ''))}</div></div>"
-            f"<div style='color:#bfdbfe;font-size:12px'>Generate everything you need for this application below</div>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
-
-        if not profile:
-            st.markdown(
-                alert(
-                    "Load your resume on the Dashboard to generate personalized content.", "blue"
-                ),
-                unsafe_allow_html=True,
-            )
-        else:
-            if (
-                "pkg_ats" not in st.session_state
-                or st.session_state.get("pkg_ats_id") != pkg_job["id"]
-            ):
-                if pkg_job.get("description", "").strip():
-                    with st.spinner("Running ATS scan…"):
-                        st.session_state.pkg_ats = _ats_scan(
-                            profile["raw_text"], pkg_job["description"]
-                        )
-                        st.session_state.pkg_ats_id = pkg_job["id"]
-                else:
-                    st.session_state.pkg_ats = None
-                    st.session_state.pkg_ats_id = pkg_job["id"]
-
-            ats = st.session_state.get("pkg_ats")
-
-            st.markdown(
-                "<div class='section-tag' style='margin-top:8px'>ATS Compatibility</div>",
-                unsafe_allow_html=True,
-            )
-            if ats:
-                _vc_map = {"strong": "#059669", "medium": "#d97706", "weak": "#dc2626"}
-                vc_color = _vc_map.get(ats.get("verdict", ["weak"])[0], "#dc2626")
-                a1, a2, a3, a4 = st.columns([1, 1, 1, 3])
-                a1.markdown(
-                    f"<div style='text-align:center'><div style='font-size:2.2rem;font-weight:900;color:{vc_color}'>{ats['score']}%</div><div style='font-size:11px;color:#94a3b8'>ATS Score</div></div>",
-                    unsafe_allow_html=True,
-                )
-                a2.metric("Keyword", f"{ats['keyword_score']}%")
-                a3.metric("Semantic", f"{ats['semantic_score']}%")
-                with a4:
-                    _mh = ats.get("missing_hard") or ats.get("missing_keywords", [])
-                    _ms = ats.get("missing_soft", [])
-                    if _mh:
-                        st.markdown(
-                            "<span style='font-size:12px;font-weight:600;color:#dc2626'>Hard skills missing: </span>"
-                            + " ".join(chip(k, "red") for k in _mh[:5]),
-                            unsafe_allow_html=True,
-                        )
-                    if _ms:
-                        st.markdown(
-                            "<span style='font-size:12px;font-weight:600;color:#d97706'>Soft skills to highlight: </span>"
-                            + " ".join(chip(k, "amber") for k in _ms[:4]),
-                            unsafe_allow_html=True,
-                        )
-                    st.markdown(
-                        alert(
-                            ats["verdict"][1],
-                            "green"
-                            if ats["verdict"][0] == "strong"
-                            else "amber"
-                            if ats["verdict"][0] == "medium"
-                            else "red",
-                        ),
-                        unsafe_allow_html=True,
-                    )
-            else:
-                st.markdown(
-                    alert(
-                        "Paste the job description in the search results to get ATS score.", "amber"
-                    ),
-                    unsafe_allow_html=True,
-                )
-
-            st.markdown("---")
-            bc, cc, tc = st.columns(3)
-
-            with bc:
-                st.markdown(
-                    "<div class='section-tag'>Targeted Resume Bullets</div>", unsafe_allow_html=True
-                )
-                st.caption("Bullets that address your gaps for this specific role")
-                if st.button("Generate Bullets", key="pkg_bullets_btn", use_container_width=True):
-                    missing_kw = (
-                        ats["missing_keywords"][:3]
-                        if ats and ats.get("missing_keywords")
-                        else ["data analysis", "project management", "stakeholder communication"]
-                    )
-                    st.session_state.pkg_bullets = _generate_targeted_bullets(
-                        profile, pkg_job, missing_kw
-                    )
-                if st.session_state.get("pkg_bullets"):
-                    st.text_area(
-                        "Add to your resume",
-                        value=st.session_state.pkg_bullets,
-                        height=200,
-                        key="pkg_b_edit",
-                        label_visibility="collapsed",
-                    )
-
-            with cc:
-                st.markdown("<div class='section-tag'>Cover Letter</div>", unsafe_allow_html=True)
-                st.caption("Full cover letter tailored to this job")
-                if st.button(
-                    "Generate Cover Letter",
-                    key="pkg_cl_btn",
-                    use_container_width=True,
-                    type="primary",
-                ):
-                    with st.spinner("Writing…"):
-                        st.session_state.pkg_cl = generate_cover_letter(profile, pkg_job)
-                if st.session_state.get("pkg_cl"):
-                    cl_text = st.session_state.pkg_cl
-                    cl_wc = len(cl_text.split())
-                    cl_color = (
-                        "#059669"
-                        if 250 <= cl_wc <= 350
-                        else "#d97706"
-                        if cl_wc < 250
-                        else "#dc2626"
-                    )
-                    st.markdown(
-                        f"<div style='font-size:11px;font-weight:700;color:{cl_color};margin-bottom:3px'>"
-                        f"{cl_wc} words {'✓ ideal range' if 250 <= cl_wc <= 350 else '— aim for 250–350 words'}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    st.text_area(
-                        "Edit before sending",
-                        value=cl_text,
-                        height=200,
-                        key="pkg_cl_edit",
-                        label_visibility="collapsed",
-                    )
-
-            with tc:
-                st.markdown(
-                    "<div class='section-tag'>Thank-You Email</div>", unsafe_allow_html=True
-                )
-                st.caption("Send within 24 hours of your interview")
-                if st.button(
-                    "Generate Thank-You Email", key="pkg_ty_btn", use_container_width=True
-                ):
-                    with st.spinner("Writing…"):
-                        _, ty = ws_generate("thank_you", profile, pkg_job, "")
-                        st.session_state.pkg_ty = ty
-                if st.session_state.get("pkg_ty"):
-                    st.text_area(
-                        "Edit before sending",
-                        value=st.session_state.pkg_ty,
-                        height=200,
-                        key="pkg_ty_edit",
-                        label_visibility="collapsed",
-                    )
-
-            st.markdown("---")
-            pkg_dl_col, pkg_tip_col = st.columns([1, 3])
-            with pkg_dl_col:
-                from pdf_export import apply_package_pdf
-
-                pkg_pdf = apply_package_pdf(
-                    name=profile.get("name", "Candidate"),
-                    job=pkg_job,
-                    ats=ats,
-                    cover_letter_text=st.session_state.get("pkg_cl", ""),
-                    bullets_text=st.session_state.get("pkg_bullets", ""),
-                    thankyou_text=st.session_state.get("pkg_ty", ""),
-                )
-                safe_co = re.sub(r"[^\w]", "_", pkg_job.get("company", "Company"))[:20]
-                st.download_button(
-                    "⬇ Download Full Package PDF",
-                    data=pkg_pdf,
-                    file_name=f"CareerIQ_Package_{safe_co}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
-                    type="primary",
-                )
-            with pkg_tip_col:
-                st.markdown(
-                    alert(
-                        "💡 Generate the sections above, then download your full application package as one PDF.",
-                        "blue",
-                    ),
-                    unsafe_allow_html=True,
-                )

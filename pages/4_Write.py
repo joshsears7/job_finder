@@ -6,16 +6,15 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import tracker
-from utils import alert, chip, inject_css, score_badge, xe
+from utils import alert, inject_css, xe
 
 inject_css()
 
 # ── Writing Suite ─────────────────────────────────────────────────
-from ai_tools import ats_scan
 from writing_suite import PROMPT_CATALOG, generate
 
 st.markdown(
-    "<div class='page-title'>Writing Suite</div><div class='page-sub'>AI-assisted writing for every stage of your job search — tailored to your profile.</div>",
+    "<div class='page-title'>Write</div><div class='page-sub'>Application questions, outreach emails and offer decisions, written from your resume. Cover letters and thank-you notes are on the Apply page.</div>",
     unsafe_allow_html=True,
 )
 
@@ -87,37 +86,9 @@ job = {
 
 st.markdown("---")
 
-# ── Quick Access row ─────────────────────────────────────────────
-st.markdown("<div class='section-tag'>Quick Access</div>", unsafe_allow_html=True)
-_qa_cols = st.columns(5)
-_QA_TOOLS = [
-    ("_ats", "🔍 ATS Scanner", None),
-    ("cover_letter", "✉️ Cover Letter", None),
-    ("_offer_compare", "📊 Offer Comparison", None),
-    ("_search_strategy", "🧭 Job Strategy", None),
-    ("thank_you", "🙏 Thank-You Note", None),
-]
-for _col, (_key, _label, _) in zip(_qa_cols, _QA_TOOLS):
-    _active = st.session_state.get("ws_selected") == _key
-    if _col.button(
-        _label,
-        key=f"qa_{_key}",
-        use_container_width=True,
-        type="primary" if _active else "secondary",
-    ):
-        st.session_state.ws_selected = _key
-        st.session_state.pop("ws_output", None)
-
-st.markdown("<div style='height:4px'></div>", unsafe_allow_html=True)
-st.markdown("---")
-
 col_menu, col_output = st.columns([1, 2], gap="large")
 
 with col_menu:
-    st.markdown("<div class='section-tag'>All Tools</div>", unsafe_allow_html=True)
-    if st.button("ATS Resume Scanner", use_container_width=True, key="menu_ats"):
-        st.session_state.ws_selected = "_ats"
-
     st.markdown("<div class='section-tag'>Strategic</div>", unsafe_allow_html=True)
     if st.button("📊 Offer Comparison", use_container_width=True, key="menu_oc"):
         st.session_state.ws_selected = "_offer_compare"
@@ -128,7 +99,7 @@ with col_menu:
 
     st.markdown("<div style='height:4px'></div>", unsafe_allow_html=True)
 
-    st.markdown("<div class='section-tag'>Application Essays</div>", unsafe_allow_html=True)
+    st.markdown("<div class='section-tag'>Application Questions</div>", unsafe_allow_html=True)
     essay_prompts = {
         k: v for k, v in PROMPT_CATALOG.items() if v["category"] == "Application Essays"
     }
@@ -306,70 +277,6 @@ with col_output:
                 )
             else:
                 st.error("Could not generate strategy. Check that Claude API is configured.")
-
-    elif selected == "_ats":
-        st.markdown("### ATS Resume Scanner")
-        st.caption("See exactly how your resume scores against a job description")
-        if st.button("Run Scan", type="primary"):
-            if not job["description"]:
-                st.error("Paste a job description in the context box above.")
-            else:
-                with st.spinner("Scanning…"):
-                    r = ats_scan(profile["raw_text"], job["description"])
-                st.session_state.ws_output = ("_ats", r)
-
-        if st.session_state.get("ws_output") and st.session_state.ws_output[0] == "_ats":
-            r = st.session_state.ws_output[1]
-            vc = {"strong": "#059669", "medium": "#d97706", "weak": "#dc2626"}.get(
-                r["verdict"][0], "#64748b"
-            )
-            c1, c2, c3 = st.columns(3)
-            c1.markdown(
-                f"<div style='text-align:center'>{score_badge(r['score'], 60)}<div style='font-size:11px;color:#64748b;margin-top:4px'>ATS Score</div></div>",
-                unsafe_allow_html=True,
-            )
-            c2.metric("Keyword Match", f"{r['keyword_score']}%")
-            c3.metric("Semantic Match", f"{r['semantic_score']}%")
-            st.markdown(
-                alert(
-                    r["verdict"][1],
-                    "green"
-                    if r["verdict"][0] == "strong"
-                    else "amber"
-                    if r["verdict"][0] == "medium"
-                    else "red",
-                ),
-                unsafe_allow_html=True,
-            )
-            cf, cm = st.columns(2)
-            with cf:
-                st.markdown("**✅ Keywords found**")
-                st.markdown(
-                    " ".join(chip(s, "green") for s in r["found_keywords"]) or "*None*",
-                    unsafe_allow_html=True,
-                )
-            with cm:
-                st.markdown("**🔴 Keywords missing**")
-                st.markdown(
-                    " ".join(chip(s, "red") for s in r["missing_keywords"]) or "✅ None!",
-                    unsafe_allow_html=True,
-                )
-            if r.get("extra_missing"):
-                st.markdown("**🟡 Other JD terms not in resume**")
-                st.markdown(
-                    " ".join(chip(w, "gray") for w in r["extra_missing"]), unsafe_allow_html=True
-                )
-            if r["suggested_bullets"]:
-                st.markdown("---")
-                st.markdown("**✏️ Suggested Bullets**")
-                for item in r["suggested_bullets"]:
-                    st.markdown(
-                        f"<div class='card-amber'><span style='font-size:11px;font-weight:700;color:#92400e'>ADD: {item['keyword'].upper()}</span><br>• {item['suggested_bullet']}</div>",
-                        unsafe_allow_html=True,
-                    )
-            with st.expander("Formatting tips"):
-                for tip in r["formatting_tips"]:
-                    st.markdown(f"• {tip}")
 
     else:
         meta = PROMPT_CATALOG.get(selected, {})

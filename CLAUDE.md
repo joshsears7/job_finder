@@ -31,7 +31,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `tracker.py` | Application pipeline — thread-safe, dual-backend via db.py |
 | `claude_ai.py` | Claude API calls (Haiku 5.5 low effort, Sonnet 5.5 medium + server fallback), quota, streaming |
 | `resume_builder.py` | Full resume rebuild (Opus 5.5, structured outputs, server-side fallback) + DOCX/PDF renderers + fact check |
-| `writing_suite.py` | 23-tool writing suite — Claude-first, template fallback |
+| `writing_suite.py` | Write page prompts (application questions, outreach emails, bio) — Claude-first, template fallback |
 | `ai_tools.py` | ATS scanner, skill gap analysis, interview question generation |
 | `job_fetcher.py` | Multi-source job search — Adzuna, Jobicy, Muse, Remotive, Arbeitnow |
 | `job_market.py` | FRED macro data, BLS projections, RSS news feeds |
@@ -52,6 +52,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `job_alerts.py` | ntfy push notification system |
 | `background_scanner.py` | Scheduled job scanner daemon — cloud-aware, no-op notifications on cloud |
 | `utils.py` | CSS injection, shared HTML helpers, xe() XSS escaping |
+| `rebuild_ui.py` | The rebuild panel, shared by Resume (free-form) and Apply (per job) |
 
 ### Pages (pages/)
 | File | Page |
@@ -59,18 +60,18 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `1_Resume.py` | Resume — Rebuild with AI (full rewrite + Word/PDF), Review, Bullet Coach, Edit & Versions |
 | `2_Jobs.py` | Job Search — multi-source search, filters, fit scoring |
 | `3_LinkedIn.py` | LinkedIn Optimizer — headlines, about, cold DMs, salary negotiation |
-| `4_Write.py` | Writing Suite — 23 AI writing tools |
+| `4_Write.py` | Write — application questions, outreach emails, offer comparison, search strategy |
 | `5_Interview.py` | Interview Prep — question bank, STAR stories, AI coaching |
 | `6_Track.py` | Application Tracker — kanban pipeline, follow-up calendar |
 | `7_Market.py` | Market Intelligence — FRED data, BLS projections, HN signals |
 | `8_Profile.py` | My Profile — preferences, scanner config, job alerts |
-| `9_Apply.py` | Apply Package — ATS scan + cover letter + thank-you bundle |
+| `9_Apply.py` | Apply — one job: tailored resume (rebuild_ui) + cover letter + track applied + thank-you |
 | `10_Stats.py` | Analytics — usage stats, scanner history, pipeline overview |
 | `11_Company.py` | Company Research — agentic Claude Sonnet dossier |
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 178 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 179 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -141,3 +142,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 - All Claude requests go through `claude_ai._messages_api` (effort, thinking headroom, Sonnet
   fallback) and `_final_text` (refusal/empty handling). Don't build request kwargs by hand.
   Answer length is set in the prompt: max_tokens gets +4000 headroom for thinking.
+- One place per job: tailoring, cover letters and thank-you notes live on Apply (job cards'
+  "Apply kit" opens it). Don't re-add them to Jobs or Write. Saved jobs store `description`.
+- Writing prompts output only the text the user sends (no notes to the user) and use only facts
+  from the resume; pass the full resume/posting (12000/8000 chars), not 1500-3000 excerpts.

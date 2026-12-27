@@ -16,6 +16,13 @@ class TestSaveAndRead:
         result = tr.save_job(SAMPLE_JOB, score=78, user_id=1)
         assert result is True
 
+    def test_saved_job_keeps_its_description(self, tmp_db):
+        # The Apply page tailors the resume and cover letter to it; it used to be dropped.
+        import tracker as tr
+
+        tr.save_job({**SAMPLE_JOB, "description": "Needs SQL and Tableau."}, score=70, user_id=1)
+        assert tr.get_all(user_id=1)[0]["description"] == "Needs SQL and Tableau."
+
     def test_duplicate_save_returns_false(self, tmp_db):
         import tracker as tr
 

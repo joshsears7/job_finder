@@ -238,60 +238,6 @@ PROMPT_CATALOG = {
         "needs_job": True,
         "placeholder": "Paste the job description for a more tailored response…",
     },
-    "tell_about_yourself": {
-        "label": "Tell me about yourself",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "Optionally note the audience (recruiter screen, panel interview, networking event)…",
-    },
-    "challenge": {
-        "label": "Describe a challenge you overcame",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "Optionally specify which experience to draw from (work, school, leadership)…",
-    },
-    "strengths": {
-        "label": "What are your greatest strengths?",
-        "category": "Application Essays",
-        "needs_job": True,
-        "placeholder": "",
-    },
-    "weakness": {
-        "label": "What is your greatest weakness?",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "",
-    },
-    "five_years": {
-        "label": "Where do you see yourself in 5 years?",
-        "category": "Application Essays",
-        "needs_job": True,
-        "placeholder": "",
-    },
-    "achievement": {
-        "label": "What is your greatest achievement?",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "",
-    },
-    "failure": {
-        "label": "Describe a time you failed and what you learned",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "",
-    },
-    "teamwork": {
-        "label": "Tell us about a time you worked in a team",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "",
-    },
-    "leadership_essay": {
-        "label": "Describe your leadership experience",
-        "category": "Application Essays",
-        "needs_job": False,
-        "placeholder": "",
-    },
     "unique_perspective": {
         "label": "What unique perspective do you bring?",
         "category": "Application Essays",
@@ -311,18 +257,12 @@ PROMPT_CATALOG = {
         "placeholder": "",
     },
     "custom_essay": {
-        "label": "Custom question — paste any prompt",
+        "label": "Any other application question",
         "category": "Application Essays",
         "needs_job": False,
         "placeholder": "Paste the exact question here…",
     },
     # ── Emails ──────────────────────────────────────────────────
-    "thank_you": {
-        "label": "Thank-you email (post-interview)",
-        "category": "Emails",
-        "needs_job": True,
-        "placeholder": "Paste 1-2 things you discussed in the interview to personalize it…",
-    },
     "follow_up": {
         "label": "Follow-up email (after applying)",
         "category": "Emails",
@@ -366,18 +306,6 @@ PROMPT_CATALOG = {
         "placeholder": "How far did you get? (phone screen, final round, etc.)",
     },
     # ── Profile copy ─────────────────────────────────────────────
-    "linkedin_about": {
-        "label": "LinkedIn 'About' section",
-        "category": "Profile",
-        "needs_job": False,
-        "placeholder": "What roles are you targeting? Any specific industries?",
-    },
-    "resume_summary": {
-        "label": "Resume headline / summary",
-        "category": "Profile",
-        "needs_job": False,
-        "placeholder": "Target role or industry focus…",
-    },
     "personal_bio": {
         "label": "Personal bio (portfolio / website)",
         "category": "Profile",
@@ -586,204 +514,6 @@ I am at a stage where I want to go deep on a specific problem set with a strong 
     )
 
 
-def _tell_about_yourself(profile, job, extra):
-    background = _background_sentence(profile)
-    tech = _tech_sentence(profile)
-    intl = _intl_sentence(profile)
-    leader = _leadership_sentence(profile)
-    target = _role(job) if job else "my target roles"
-    company = _company(job) if job else "forward-thinking organizations"
-    best = _best_bullet(profile)
-
-    proof_line = f"\n\nFor example: {best}" if best else ""
-
-    return (
-        "Tell Me About Yourself",
-        f"""
-{background}
-
-{tech}
-
-{leader}
-
-{intl}{proof_line}
-
-Right now I am targeting {target} at {company}, where I can apply that combination directly and keep building fast. Outside of work, I stay engaged with trends in my field and look for ways to keep sharpening the skills that matter most.
-""".strip(),
-    )
-
-
-def _challenge(profile, job, extra):
-    best = _best_bullet(profile)
-    context = extra.strip() or "a technically complex project early in my career"
-
-    return (
-        "Challenge Essay",
-        f"""
-One of the more meaningful challenges I have faced was [describe the challenge — a difficult project, learning curve, or obstacle] around {context}.
-
-The situation required me to [describe what made it hard: tight deadline, unfamiliar tools, team misalignment, scope creep, or other specific friction].
-
-My approach was to break the problem into the smallest possible actionable pieces, stay disciplined about daily progress, and treat each setback as information rather than failure. I also made sure to communicate status clearly so stakeholders were never surprised.{(" Concretely: " + best) if best else ""}
-
-The outcome was [describe the result]. The deeper lesson I carried forward: the gap between "I can't do this" and "I can do this" is almost always structured persistence and the willingness to ask for help at the right moment.
-
-[Customize: replace bracketed sections with your specific story for maximum impact.]
-""".strip(),
-    )
-
-
-def _strengths(profile, job, extra):
-    skills = _skills_str(profile, job, max_n=3)
-    company = _company(job) if job else "your team"
-    background = _background_sentence(profile)
-    best = _best_bullet(profile)
-
-    return (
-        "Greatest Strengths",
-        f"""
-My three strongest assets are analytical thinking, execution, and adaptability.
-
-On the analytical side: I naturally break complex problems into structured frameworks, whether I am evaluating a business decision or debugging a system. {background} I have found that this approach consistently leads to clearer outcomes than intuition alone.
-
-On execution: I have a strong track record of finishing what I start, independently and on time. {("One example: " + best) if best else "My work in " + skills + " demonstrates this directly."}
-
-On adaptability: I move quickly in new environments and build context fast. I have operated effectively across [technical / cross-functional / fast-paced] settings, and that flexibility is exactly what roles at {company} tend to require.
-""".strip(),
-    )
-
-
-def _weakness(profile, job, extra):
-    return (
-        "Greatest Weakness",
-        """
-My most honest answer is that I can be impatient with slow or unclear processes when I can see a faster path forward. When I am deep in a project, I tend to move quickly and sometimes have to remind myself to pause, document, and communicate progress to others who are operating at a different pace.
-
-I have been actively working on this. I have gotten better at building in explicit checkpoints — briefly summarizing where I am and what decisions I made before moving to the next phase — which has made me easier to collaborate with and made my work more reproducible.
-
-It is still something I watch, but it has genuinely improved over time.
-""".strip(),
-    )
-
-
-def _five_years(profile, job, extra):
-    company = _company(job) if job else "a high-growth organization"
-    role = _role(job) if job else "this type of role"
-    skills = _skills_str(profile, job, max_n=2)
-
-    return (
-        "5-Year Vision",
-        f"""
-In five years I want to be a decision-maker who is equally trusted for business judgment and technical fluency — someone who can walk into a room with a complex problem and walk out with a clear, defensible strategy.
-
-More specifically, I see myself taking on increasing responsibility within {company}'s direction — moving from executing well in the {role} to leading a team or owning a function end-to-end. I am the kind of person who earns trust quickly and moves fast, and I expect that trajectory to continue.
-
-I am also paying close attention to how {skills} are evolving — the professionals who will be most valuable over the next decade are those who understand both the tools and the business context they operate in. I am actively building toward that intersection.
-""".strip(),
-    )
-
-
-def _achievement(profile, job, extra):
-    best = _best_bullet(profile)
-    title, co = _recent_role(profile)
-    tech = _tech_sentence(profile)
-    background = _background_sentence(profile)
-
-    if best:
-        return (
-            "Greatest Achievement",
-            f"""
-My most significant professional achievement is: {best}
-
-{background}
-
-The reason I am most proud of this is not just the outcome — it is what the process revealed. To get there, I had to [describe the approach: technical work, cross-functional coordination, creative problem-solving, persistence]. {tech}
-
-What I took from it: the ability to combine [your key skills] with clear communication and structured follow-through is what separates good work from great work. I want to replicate that pattern — at larger scale and with higher stakes — in my next role.
-
-[Tip: Add 1–2 sentences of context about the project scope, constraints, or team size to make this more concrete for the reader.]
-""".strip(),
-        )
-    else:
-        return (
-            "Greatest Achievement",
-            f"""
-[Describe your most meaningful professional or academic achievement here.]
-
-The context: [What was the situation? What were the constraints, stakes, or difficulty level?]
-
-My contribution: [What specifically did you do? What tools, skills, or approach did you use?] {tech}
-
-The result: [Quantify the outcome — time saved, revenue impacted, score achieved, team size led, etc.]
-
-Why this matters: this achievement reflects [key trait: problem-solving / leadership / technical skill / persistence] that I bring to every role I am in.
-
-[Tip: Fill in the brackets above with your real story — the more specific, the more memorable.]
-""".strip(),
-        )
-
-
-def _failure(profile, job, extra):
-    return (
-        "Failure Essay",
-        """
-[Replace this with your real story — the more specific, the more credible]
-
-Early in [a project / a role / a team setting], I [describe what happened: misread a deadline, miscommunicated with a stakeholder, underestimated scope, made a technical error]. The result was [describe the consequence: missed deadline, extra work for the team, a redo].
-
-I was frustrated with myself, but what I did next mattered more than the failure itself: [describe your response — how you communicated, fixed it, took accountability, or rebuilt trust].
-
-What I changed afterward: [describe the specific habit or process change you made]. That change has prevented the same situation from recurring in every context since.
-
-The lesson: failure is most useful when you treat it as data, not judgment. I have gotten genuinely better at [the thing you failed at] because of this experience.
-
-[Tip: Pick a real story from your background — even a small one is fine. Interviewers want accountability and self-awareness, not perfection.]
-""".strip(),
-    )
-
-
-def _teamwork(profile, job, extra):
-    title, co = _recent_role(profile)
-
-    return (
-        "Teamwork Essay",
-        f"""
-The clearest example of effective teamwork I can point to is [describe a specific project or situation where you collaborated with a team — at {co or "work"}, school, or in a volunteer or extracurricular context].
-
-The challenge was not just the task itself — it was [describe the team dynamic challenge: different working styles, unclear ownership, competing priorities, communication gaps, or a tight deadline].
-
-My specific contribution was [describe what you did: proposed a process, took on a coordination role, resolved a conflict, clarified scope, or kept momentum]. I found that the most effective thing I could do was [specific action] rather than [what might have been the default approach].
-
-We [describe the outcome]. More importantly, I left with a clearer picture of what actually makes teams work — which is not just having the right people, but having an explicit shared understanding of what success looks like.
-
-[Tip: Replace bracketed sections with specifics from your own experience. The more concrete, the better.]
-""".strip(),
-    )
-
-
-def _leadership_essay(profile, job, extra):
-    title, co = _recent_role(profile)
-    leader = _leadership_sentence(profile)
-    best = _best_bullet(profile)
-
-    return (
-        "Leadership Essay",
-        f"""
-The leadership experience that shaped me most was [describe the situation: leading a team, managing a project, mentoring someone, or stepping up in a crisis].
-
-[If you have direct management experience]: I led a team of [N] people through [describe the challenge or project]. I inherited [describe initial situation] and focused my energy on [your approach: setting clear goals, improving communication, building accountability, removing blockers].
-
-{leader}
-
-The result was [describe the outcome]. {("Concretely: " + best) if best else ""}
-
-What I took from it: leadership is less about the person at the front of the room and more about the conditions you create for others to do their best work. I try to bring that principle to every team context I am in.
-
-[Tip: Even informal leadership — running a meeting, mentoring a junior colleague, or driving a cross-functional initiative — counts here. Pick a real example from your experience.]
-""".strip(),
-    )
-
-
 def _unique_perspective(profile, job, extra):
     company = _company(job) if job else "your team"
     tech = _tech_sentence(profile)
@@ -886,36 +616,6 @@ I approach this by [describe your method or philosophy], which has consistently 
 # ── Emails ───────────────────────────────────────────────────────
 
 
-def _thank_you(profile, job, extra):
-    company = _company(job)
-    role = _role(job)
-    name = _name(profile)
-    convo_note = (
-        extra.strip()
-        if extra.strip()
-        else "our conversation about the team's priorities and what success looks like in this role"
-    )
-
-    return (
-        "Thank-You Email",
-        f"""Subject: Thank You — {role} Interview at {company}
-
-Hi [Interviewer Name],
-
-Thank you for taking the time to speak with me today about the {role} role at {company}. I genuinely enjoyed the conversation — particularly {convo_note}.
-
-It reinforced my enthusiasm for this opportunity. The combination of the role's scope and the team's approach to [specific thing you discussed] is exactly the kind of environment where I do my best work.
-
-I am confident I can contribute from day one and would be excited to bring my background in [your top 2 skills] to the team.
-
-Please don't hesitate to reach out if you need any additional information. I look forward to hearing about next steps.
-
-Best,
-{name}
-""".strip(),
-    )
-
-
 def _follow_up(profile, job, extra):
     company = _company(job)
     role = _role(job)
@@ -1012,62 +712,6 @@ Best,
 
 
 # ── Profile copy ─────────────────────────────────────────────────
-
-
-def _linkedin_about(profile, job, extra):
-    skills = _skills_str(profile, max_n=5)
-    tech = _tech_sentence(profile)
-    intl = _intl_sentence(profile)
-    background = _background_sentence(profile)
-    target = extra.strip() or (_role(job) if job else "my next opportunity")
-    yrs = profile.get("years_experience", 0)
-    best = _best_bullet(profile)
-
-    proof_line = f"\n\nProof: {best}" if best else ""
-
-    return (
-        "LinkedIn About Section",
-        f"""
-{background}
-
-{tech}
-
-{intl}
-
-What I bring to every role:
-- Applying {skills} to complex, ambiguous problems
-- Communicating clearly across technical and non-technical audiences
-- Delivering work that creates measurable impact, not just activity{proof_line}
-
-Currently open to {target} where I can contribute from day one and keep growing fast.
-
-Skills: {skills}
-Open to: {"internships, entry-level roles" if yrs < 2 else "new opportunities"} and conversations.
-""".strip(),
-    )
-
-
-def _resume_summary(profile, job, extra):
-    skills = _skills_str(profile, job, max_n=4)
-    target = extra.strip() or (_role(job) if job else "my target role")
-    yrs = profile.get("years_experience", 0)
-    titles = profile.get("titles", [])
-    title = titles[0].title() if titles else "Professional"
-    intl_flag = "International experience. " if _intl_sentence(profile) else ""
-    tech_flag = ""
-    if _has(profile, "python", "sql", "r", "tableau"):
-        tech_flag = "Strong technical depth in data and analysis. "
-
-    exp_str = f"{yrs}+ years" if yrs >= 2 else ("Entry-level" if yrs < 1 else "1 year")
-
-    return (
-        "Resume Summary",
-        f"""
-{exp_str} {title} with expertise in {skills}. {tech_flag}{intl_flag}Targeting {target} where analytical rigor and cross-functional communication drive results.
-
-Core skills: {skills}
-""".strip(),
-    )
 
 
 def _personal_bio(profile, job, extra):
@@ -1223,20 +867,10 @@ Best,
 _GENERATORS = {
     "why_company": _why_company,
     "why_role": _why_role,
-    "tell_about_yourself": _tell_about_yourself,
-    "challenge": _challenge,
-    "strengths": _strengths,
-    "weakness": _weakness,
-    "five_years": _five_years,
-    "achievement": _achievement,
-    "failure": _failure,
-    "teamwork": _teamwork,
-    "leadership_essay": _leadership_essay,
     "unique_perspective": _unique_perspective,
     "diversity": _diversity,
     "additional_info": _additional_info,
     "custom_essay": _custom,
-    "thank_you": _thank_you,
     "follow_up": _follow_up,
     "cold_outreach": _cold_outreach,
     "networking_msg": _networking_msg,
@@ -1244,7 +878,5 @@ _GENERATORS = {
     "elevator_pitch": _elevator_pitch,
     "linkedin_rec_request": _linkedin_rec_request,
     "rejection_feedback": _rejection_feedback,
-    "linkedin_about": _linkedin_about,
-    "resume_summary": _resume_summary,
     "personal_bio": _personal_bio,
 }

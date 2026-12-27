@@ -141,6 +141,11 @@ def _auth_gate():
 
     _features = [
         (
+            "Your resume, rebuilt for each job",
+            "AI rewrites your whole resume for a posting, without inventing anything, and "
+            "hands you a clean Word or PDF file plus a matching cover letter.",
+        ),
+        (
             "Scored against your resume",
             "Every posting gets a fit score with the skills you match "
             "and the ones you're missing, so you apply where you're competitive.",
@@ -159,11 +164,6 @@ def _auth_gate():
             "A scanner that works while you don't",
             "Searches your roles and cities on a schedule "
             "and saves only the jobs that clear your bar: level, location, visa needs.",
-        ),
-        (
-            "Write and prepare faster",
-            "Tailored cover letters, LinkedIn copy and interview prep "
-            "built from your resume and the specific job.",
         ),
         (
             "Private by design",
@@ -202,18 +202,18 @@ _auto_apply = [] if _IS_CLOUD else [st.Page("pages/12_AutoApply.py", title="Auto
 _pg = st.navigation(
     [
         st.Page(_dashboard, title="Dashboard", default=True),
-        st.Page("pages/1_Resume.py", title="Resume Editor"),
+        st.Page("pages/1_Resume.py", title="Resume"),
         st.Page("pages/2_Jobs.py", title="Find Jobs"),
-        st.Page("pages/11_Company.py", title="Company Research"),
-        st.Page("pages/9_Apply.py", title="Apply Engine"),
-        *_auto_apply,
-        st.Page("pages/4_Write.py", title="Writing Suite"),
-        st.Page("pages/5_Interview.py", title="Interview Prep"),
-        st.Page("pages/3_LinkedIn.py", title="LinkedIn"),
-        st.Page("pages/7_Market.py", title="Market Intel"),
+        st.Page("pages/9_Apply.py", title="Apply"),
         st.Page("pages/6_Track.py", title="Track Apps"),
+        st.Page("pages/5_Interview.py", title="Interview Prep"),
+        st.Page("pages/11_Company.py", title="Company Research"),
+        st.Page("pages/4_Write.py", title="Write"),
+        st.Page("pages/3_LinkedIn.py", title="LinkedIn"),
         st.Page("pages/8_Profile.py", title="My Profile"),
+        st.Page("pages/7_Market.py", title="Market Intel"),
         st.Page("pages/10_Stats.py", title="Analytics"),
+        *_auto_apply,
     ]
 )
 
@@ -844,7 +844,7 @@ def _setup_card():
             )
             _ps.save_profile(prof, user_id=uid)
             st.session_state["_setup_done"] = True
-            st.success("Saved. Upload your resume on Resume Editor to get fit scores.")
+            st.success("Saved. Add your resume on the Resume page to get fit scores.")
             st.rerun()
 
 
@@ -1016,8 +1016,8 @@ def _dashboard_impl():
             (
                 f1,
                 "📊",
-                "Resume Analyzer",
-                "Instant score, section breakdown, bullet coaching, ATS keyword scan, and specific rewrites powered by AI",
+                "Resume Rebuild",
+                "AI rewrites your full resume for any posting, checks every fact against your original, and exports Word or PDF",
             ),
             (
                 f2,
@@ -1028,8 +1028,8 @@ def _dashboard_impl():
             (
                 f3,
                 "✍️",
-                "23-Tool Writing Suite",
-                "Cover letters, cold emails, LinkedIn messages, thank-you notes, essays — all tailored to you and the specific job",
+                "Apply Kit",
+                "Tailored resume, cover letter and thank-you note for one job, then track it with a follow-up reminder",
             ),
             (
                 f4,

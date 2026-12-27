@@ -287,10 +287,10 @@ def _stream_claude(system: str, user: str, max_tokens: int = 2048, model: str = 
 
 def stream_cover_letter_claude(profile: dict, job: dict):
     """Stream a Sonnet-quality cover letter. Pass to st.write_stream()."""
-    resume_text = _sanitize(profile.get("raw_text", ""), 3000)
+    resume_text = _sanitize(profile.get("raw_text", ""), 12000)
     company = _sanitize(job.get("company", "the company"), 100)
     role = _sanitize(job.get("title", "this position"), 100)
-    jd = _sanitize(job.get("description", ""), 1500)
+    jd = _sanitize(job.get("description", ""), 8000)
     name = _sanitize(profile.get("name", ""), 80)
 
     system = (
@@ -299,7 +299,10 @@ def stream_cover_letter_claude(profile: dict, job: dict):
         "Reference actual details from the resume — never use generic filler or placeholders. "
         "Sound like a real person: confident, not stiff, not sycophantic. "
         "Format: 3 tight paragraphs, no headers, ready to copy-paste. "
-        "Never use brackets or placeholders like [insert X]."
+        "Never use brackets or placeholders like [insert X]. "
+        "Use only facts from the resume: never invent employers, numbers, tools or results. "
+        "Output only the letter itself, starting with the greeting: no notes, caveats or "
+        "questions to the user. If the job details conflict, follow the job description."
     )
     user = f"""Write a cover letter for {name or "the candidate"} applying for the {role} role at {company}.
 
@@ -402,7 +405,8 @@ def stream_thankyou_claude(
     system = (
         "You are an expert career coach. Write a concise, genuine post-interview thank-you note. "
         "Reference the specific topics discussed — never use brackets or placeholders. "
-        "Tone: warm, professional, confident. Under 180 words. Ready to send as-is."
+        "Tone: warm, professional, confident. Under 180 words. Ready to send as-is. "
+        "Output only the note itself: no notes, caveats or questions to the user."
     )
     first = interviewer.split()[0] if interviewer and interviewer.strip() else "there"
     user = f"""Write a thank-you note for {name or "the candidate"} to send after interviewing for the {role} role at {company} with {first}.
@@ -426,10 +430,10 @@ Requirements:
 
 def generate_cover_letter_claude(profile: dict, job: dict) -> str | None:
     """Generate a personalized cover letter using Claude."""
-    resume_text = _sanitize(profile.get("raw_text", ""), 3000)
+    resume_text = _sanitize(profile.get("raw_text", ""), 12000)
     company = _sanitize(job.get("company", "the company"), 100)
     role = _sanitize(job.get("title", "this position"), 100)
-    jd = _sanitize(job.get("description", ""), 1500)
+    jd = _sanitize(job.get("description", ""), 8000)
     name = _sanitize(profile.get("name", ""), 80)
 
     system = (
@@ -438,7 +442,10 @@ def generate_cover_letter_claude(profile: dict, job: dict) -> str | None:
         "Reference actual details from the resume — never use generic filler or placeholders. "
         "Sound like a real person: confident, not stiff, not sycophantic. "
         "Format: 3 tight paragraphs, no headers, ready to copy-paste. "
-        "Never use brackets or placeholders like [insert X]."
+        "Never use brackets or placeholders like [insert X]. "
+        "Use only facts from the resume: never invent employers, numbers, tools or results. "
+        "Output only the letter itself, starting with the greeting: no notes, caveats or "
+        "questions to the user. If the job details conflict, follow the job description."
     )
     user = f"""Write a cover letter for {name or "the candidate"} applying for the {role} role at {company}.
 
@@ -602,7 +609,8 @@ def generate_thankyou_claude(
     system = (
         "You are an expert career coach. Write a concise, genuine post-interview thank-you note. "
         "Reference the specific topics discussed — never use brackets or placeholders. "
-        "Tone: warm, professional, confident. Under 180 words. Ready to send as-is."
+        "Tone: warm, professional, confident. Under 180 words. Ready to send as-is. "
+        "Output only the note itself: no notes, caveats or questions to the user."
     )
     first = interviewer.split()[0] if interviewer and interviewer.strip() else "there"
     user = f"""Write a thank-you note for {name or "the candidate"} to send after interviewing for the {role} role at {company} with {first}.

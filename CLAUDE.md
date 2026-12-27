@@ -69,7 +69,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 144 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 163 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -119,5 +119,14 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 - Profile writers must create the row (`_ensure_row`); an UPDATE-only write silently loses data.
 - Watched companies come from public Greenhouse/Lever/Ashby feeds (`job_fetcher.fetch_company_jobs`), max 15.
 - Admin-only UI is keyed on `ADMIN_USER_IDS` (ids, never emails).
+- Fetch warnings are per caller (`job_fetcher._fetch_warnings` ContextVar); worker threads must be
+  started with `_in_ctx(pool, fn, ...)`. Warnings carry only "HTTP <code>"/"timed out": request
+  error text contains URLs, and Adzuna/JSearch put credentials in the query string.
+- Career-feed requests use `allow_redirects=False`.
+- `scorer.scam_flags(job)` is applied in the Jobs page, the scanner and job alerts: keep all three.
+- Scanner relevance is `background_scanner.title_matches_roles` (field words, not generic nouns like
+  "associate"/"analyst"); fast scores cap at 95 and need 8+ keyword hits for full credit.
+- Guest demo data (`demo_seed.py`) must match `utils.DEMO_RESUME_TEXT` (marketing analytics).
+- `.github/workflows/keepalive.yml` wakes the Community Cloud app every 6h (it sleeps after 12h idle).
 - No `except Exception: pass`: log it (`logging.getLogger(__name__).warning(..., exc_info=True)`) or catch the
   specific expected exception.

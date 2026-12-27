@@ -130,3 +130,13 @@ def test_pasted_career_links_resolve_without_network():
     for url, want in cases.items():
         assert jf.resolve_board(url) == want, url
     assert not jf._name_ok("Visa", "Bosch Group") and jf._name_ok("Bosch", "Bosch Group")
+
+
+def test_scam_flags_catch_ftc_red_flags_without_flagging_normal_jobs():
+    from scorer import scam_flags
+
+    assert scam_flags({"description": "Pay a $99 starter kit fee to begin."})
+    assert scam_flags({"description": "Interviews are conducted via Telegram."})
+    assert scam_flags({"description": "Receive and forward packages from home."})
+    assert not scam_flags({"description": "Crypto exchange hiring a marketing analyst."})
+    assert not scam_flags({"description": "Background check after the offer, paid by us."})

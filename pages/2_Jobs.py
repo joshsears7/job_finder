@@ -21,7 +21,7 @@ from job_fetcher import (
 )
 from salary_intel import estimate as _bls_estimate
 from salary_intel import match_role as _bls_match
-from scorer import batch_score_jobs, ghost_score
+from scorer import batch_score_jobs, ghost_score, scam_flags
 from utils import alert, chip, inject_css, score_color, xe
 
 inject_css()
@@ -601,6 +601,14 @@ if "jobs" in st.session_state and st.session_state.jobs:
         if _n_exp
         else False
     )
+    _n_scam = sum(1 for j in jobs if scam_flags(j))
+    hide_scam = (
+        st.checkbox(
+            f"Hide {_n_scam} postings with scam warning signs", value=True, key="filter_scam"
+        )
+        if _n_scam
+        else False
+    )
     _n_nosp = sum(1 for j in jobs if j.get("no_sponsor"))
     hide_nosp = (
         st.checkbox(
@@ -624,6 +632,8 @@ if "jobs" in st.session_state and st.session_state.jobs:
     _no_sal_count = sum(1 for j in jobs if not (j.get("salary_min") or j.get("salary_max")))
 
     def _passes_filters(j):
+        if hide_scam and scam_flags(j):
+            return False
         if hide_intern and _INTERN_RE.search(j.get("title", "")):
             return False
         if hide_exp and (min_years_required(j.get("description", "")) or 0) >= 4:
@@ -713,7 +723,12 @@ if "jobs" in st.session_state and st.session_state.jobs:
         _g_score = j.get("ghost_score")
         if _g_signals is None:
             _g_score, _g_signals = ghost_score(j)
-        ghost_html = ""
+        ghost_html = "".join(
+            "<span style='display:inline-block;background:#3b0a0a;color:#fecaca;"
+            "border:1px solid #ef4444;border-radius:4px;padding:1px 7px;font-size:10.5px;"
+            f"font-weight:700;margin-right:4px'>Scam warning: {xe(flag)}</span>"
+            for flag in scam_flags(j)
+        )
         if j.get("no_sponsor"):
             ghost_html += (
                 "<span style='display:inline-block;background:#2d0a0a;color:#fca5a5;"

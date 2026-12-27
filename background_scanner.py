@@ -139,6 +139,7 @@ _COUNTRY_SIGNALS = {
 }
 
 from job_fetcher import min_years_required as _min_years_required  # noqa: E402
+from scorer import scam_flags  # noqa: E402
 
 
 def _network_up() -> bool:
@@ -520,6 +521,8 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
         if entry_level and _SENIOR_TITLE.search(title):
             return False
         if not wants_internships and _INTERN_TITLE.search(title):
+            return False
+        if scam_flags(job):
             return False
         if entry_level:
             # Early-career searches kept saving roles that ask for 5-10 years; titles often

@@ -348,6 +348,72 @@ _GHOST_PIPELINE_PHRASES = [
 ]
 
 
+# Red flags from FTC/FBI job-scam guidance. Each pattern needs the money/contact verb next
+# to the risky object so ordinary postings ("we use WhatsApp Business", "crypto exchange")
+# don't trip it.
+_SCAM_PATTERNS = [
+    (
+        re.compile(
+            r"\b(pay|purchase|buy|deposit)\w*\b.{0,40}\b(training|starter kit|equipment|"
+            r"background check|registration|processing|application) (fee|kit|cost|materials)",
+            re.I,
+        ),
+        "Asks you to pay up front",
+    ),
+    (
+        re.compile(r"\b(registration|processing|onboarding|application) fee\b", re.I),
+        "Asks you to pay up front",
+    ),
+    (
+        re.compile(
+            r"\b(send|pay|deposit|transfer)\w*\b.{0,40}\b(bitcoin|usdt|cryptocurrency|"
+            r"gift cards?)\b",
+            re.I,
+        ),
+        "Payment in crypto or gift cards",
+    ),
+    (
+        re.compile(
+            r"\b(reship\w*|package forwarding|receive and (re)?(ship|forward) packages)\b", re.I
+        ),
+        "Reshipping packages",
+    ),
+    (
+        re.compile(
+            r"\b(deposit|cash)\w* (a |the )?(check|cheque)s?\b.{0,60}\b(send|wire|return|"
+            r"purchase)\b",
+            re.I,
+        ),
+        "Check-cashing scheme",
+    ),
+    (
+        re.compile(r"\b(product|order|app|rating) (boosting|optimi[sz]ation tasks?)\b", re.I),
+        "Task-scam wording",
+    ),
+    (
+        re.compile(
+            r"\b(interview|contact|text|message)\w*\b.{0,40}\b(on|via|through) "
+            r"(telegram|whatsapp|signal)\b",
+            re.I,
+        ),
+        "Interview over a messaging app",
+    ),
+    (
+        re.compile(
+            r"\b(ssn|social security number|bank account (details|number)|routing number)\b"
+            r".{0,60}\b(to apply|with your application|before (the )?interview)\b",
+            re.I,
+        ),
+        "Wants bank/SSN details to apply",
+    ),
+]
+
+
+def scam_flags(job: dict) -> list[str]:
+    text = f"{job.get('title', '')} {job.get('description', '')}"
+    return list(dict.fromkeys(label for rx, label in _SCAM_PATTERNS if rx.search(text)))
+
+
 def ghost_score(job: dict) -> tuple:
     """
     Estimate how likely a job posting is a ghost/stale listing.

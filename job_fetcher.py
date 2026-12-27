@@ -552,6 +552,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
             params={"content": "true"},
             timeout=_BOARD_TIMEOUT,
+            allow_redirects=False,
         )
         r.raise_for_status()
         return [
@@ -570,6 +571,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             f"https://api.lever.co/v0/postings/{slug}",
             params={"mode": "json"},
             timeout=_BOARD_TIMEOUT,
+            allow_redirects=False,
         )
         r.raise_for_status()
         return [
@@ -588,6 +590,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
             params={"limit": 100},
             timeout=_BOARD_TIMEOUT,
+            allow_redirects=False,
         )
         r.raise_for_status()
         return [
@@ -605,7 +608,11 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             for j in r.json().get("content", [])
         ]
     if kind == "recruitee":
-        r = requests.get(f"https://{slug}.recruitee.com/api/offers", timeout=_BOARD_TIMEOUT)
+        r = requests.get(
+            f"https://{slug}.recruitee.com/api/offers",
+            timeout=_BOARD_TIMEOUT,
+            allow_redirects=False,
+        )
         r.raise_for_status()
         return [
             {
@@ -620,7 +627,9 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             for j in r.json().get("offers", [])
         ]
     r = requests.get(
-        f"https://api.ashbyhq.com/posting-api/job-board/{slug}", timeout=_BOARD_TIMEOUT
+        f"https://api.ashbyhq.com/posting-api/job-board/{slug}",
+        timeout=_BOARD_TIMEOUT,
+        allow_redirects=False,
     )
     r.raise_for_status()
     return [
@@ -656,13 +665,15 @@ def _sr_description(detail_url: str) -> str:
     if not detail_url.startswith("https://api.smartrecruiters.com/"):
         return ""
     try:
-        sec = requests.get(detail_url, timeout=_BOARD_TIMEOUT).json()["jobAd"]["sections"]
+        r = requests.get(detail_url, timeout=_BOARD_TIMEOUT, allow_redirects=False)
+        r.raise_for_status()
+        sec = r.json()["jobAd"]["sections"]
         text = " ".join(
             (sec.get(k) or {}).get("text", "") for k in ("jobDescription", "qualifications")
         )
         return _strip_html(_html.unescape(text))[:2000]
-    except Exception as e:
-        _warn("SmartRecruiters detail", str(e))
+    except Exception:
+        logging.getLogger(__name__).warning("SmartRecruiters detail failed", exc_info=True)
         return ""
 
 
@@ -733,8 +744,9 @@ def fetch_company_jobs(
             return []
         try:
             jobs = _board_jobs(*board)
-        except Exception as e:
-            _warn(f"{company} careers", str(e))
+        except Exception:
+            logging.getLogger(__name__).warning("%s careers feed failed", company, exc_info=True)
+            _warn(f"{company} careers", "couldn't load their job board right now")
             return []
         out = []
         for j in jobs:

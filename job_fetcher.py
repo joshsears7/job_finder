@@ -1,3 +1,4 @@
+import contextvars
 import html as _html
 import logging
 import os
@@ -11,21 +12,39 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env")
 
 # ── Fetch warnings ────────────────────────────────────────────────
-# Each fetch function appends (source, reason) on failure so callers
-# can surface "X source unavailable" messages instead of silent empty results.
-_fetch_warnings: list[tuple[str, str]] = []
+# Each fetch function appends (source, reason) on failure so callers can surface "X source
+# unavailable" instead of silent empty results. The list belongs to the caller's context, not
+# the process: Streamlit serves every user from one process, and a module-level list showed
+# one user's warnings (including the companies they typed) to whoever searched next.
+_fetch_warnings: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "fetch_warnings", default=None
+)
+
+
+def _warn_list() -> list:
+    lst = _fetch_warnings.get()
+    if lst is None:
+        lst = []
+        _fetch_warnings.set(lst)
+    return lst
+
+
+def _in_ctx(pool, fn, *args):
+    """pool.submit that carries the caller's warning list into the worker thread."""
+    _warn_list()
+    return pool.submit(contextvars.copy_context().run, fn, *args)
 
 
 def get_fetch_warnings() -> list[tuple[str, str]]:
-    """Return and clear accumulated fetch warnings: [(source, reason), ...]"""
-    global _fetch_warnings
-    w = list(_fetch_warnings)
-    _fetch_warnings = []
-    return w
+    """Return and clear this caller's accumulated fetch warnings: [(source, reason), ...]"""
+    lst = _warn_list()
+    out = list(lst)
+    lst.clear()
+    return out
 
 
 def _warn(source: str, reason: str):
-    _fetch_warnings.append((source, reason))
+    _warn_list().append((source, reason))
 
 
 def _index_jobs_async(jobs: list) -> None:
@@ -772,7 +791,8 @@ def fetch_company_jobs(
         return out
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(_one, [c for c in companies if c.strip()][:MAX_COMPANIES]))
+        futs = [_in_ctx(pool, _one, c) for c in companies if c.strip()][:MAX_COMPANIES]
+        results = [f.result() for f in futs]
     return [j for batch in results for j in batch]
 
 
@@ -834,7 +854,7 @@ def fetch_jobs_multicity(role, selected_cities, num_per_city=10, companies=None)
     non_remote = [c for c in selected_cities if c != "🌍 Remote"]
     if non_remote:
         with ThreadPoolExecutor(max_workers=5) as pool:
-            futures = {pool.submit(_fetch_city, c): c for c in non_remote}
+            futures = {_in_ctx(pool, _fetch_city, c): c for c in non_remote}
             for fut in as_completed(futures):
                 all_jobs += fut.result()
 
@@ -881,11 +901,11 @@ def fetch_jobs(role, location="", num_results=20):
 
     with ThreadPoolExecutor(max_workers=5) as pool:
         futures = [
-            pool.submit(fetch_jobicy, role, "", 12),
-            pool.submit(fetch_muse, role, 10),
-            pool.submit(fetch_remotive, role, 12),
-            pool.submit(fetch_arbeitnow, role, 10),
-            pool.submit(fetch_jsearch, role, location, 10),
+            _in_ctx(pool, fetch_jobicy, role, "", 12),
+            _in_ctx(pool, fetch_muse, role, 10),
+            _in_ctx(pool, fetch_remotive, role, 12),
+            _in_ctx(pool, fetch_arbeitnow, role, 10),
+            _in_ctx(pool, fetch_jsearch, role, location, 10),
         ]
         for f in as_completed(futures):
             try:

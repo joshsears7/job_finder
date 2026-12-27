@@ -140,3 +140,39 @@ def test_scam_flags_catch_ftc_red_flags_without_flagging_normal_jobs():
     assert scam_flags({"description": "Receive and forward packages from home."})
     assert not scam_flags({"description": "Crypto exchange hiring a marketing analyst."})
     assert not scam_flags({"description": "Background check after the offer, paid by us."})
+
+
+def test_fetch_warnings_are_per_caller_not_process_wide():
+    import threading
+
+    import job_fetcher as jf
+
+    seen = {}
+
+    def user(name):
+        jf._warn(f"{name} careers", "down")
+        seen[name] = jf.get_fetch_warnings()
+
+    ts = [threading.Thread(target=user, args=(n,)) for n in ("alice", "bob")]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert seen == {"alice": [("alice careers", "down")], "bob": [("bob careers", "down")]}
+
+
+def test_worker_thread_warnings_reach_their_caller(monkeypatch):
+    import job_fetcher as jf
+
+    monkeypatch.setattr(jf, "resolve_board", lambda c: ("lever", c))
+    monkeypatch.setattr(jf, "_board_jobs", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    jf.get_fetch_warnings()
+    jf.fetch_company_jobs("Marketing", ["acme"])
+    assert [w[0] for w in jf.get_fetch_warnings()] == ["acme careers"]
+
+
+def test_scam_flags_survive_newlines_and_odd_spaces():
+    from scorer import scam_flags
+
+    assert scam_flags({"description": "Please pay\nthe starter kit fee first."})
+    assert scam_flags({"description": "Interviews  are held​ via Telegram."})

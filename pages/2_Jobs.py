@@ -518,7 +518,8 @@ if submitted:
                 jobs = _cached_fetch_jobs(role.strip(), custom_loc if mode == "Custom" else "", num)
 
         for src, reason in get_fetch_warnings():
-            st.warning(f"**{src}** unavailable: {reason}", icon="⚠️")
+            # src can contain a user-typed company name: show it as text, not Markdown
+            st.warning(f"{src} unavailable: {reason}".replace("*", "").replace("[", "("), icon="⚠️")
 
         if not jobs:
             st.error(

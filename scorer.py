@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 from resume_parser import COMMON_SKILLS
 
@@ -410,7 +411,10 @@ _SCAM_PATTERNS = [
 
 
 def scam_flags(job: dict) -> list[str]:
-    text = f"{job.get('title', '')} {job.get('description', '')}"
+    # Collapse newlines, non-breaking and zero-width spaces: the patterns span words with
+    # ".{0,40}", which stops at a newline, so "pay\nthe starter kit fee" would slip past.
+    text = unicodedata.normalize("NFKC", f"{job.get('title', '')} {job.get('description', '')}")
+    text = re.sub(r"[\s\u200b\u200c\u200d\ufeff]+", " ", text)
     return list(dict.fromkeys(label for rx, label in _SCAM_PATTERNS if rx.search(text)))
 
 

@@ -226,7 +226,7 @@ def run_alerts(*, user_id: int) -> dict:
     Returns summary dict.
     """
     from job_fetcher import fetch_jobs_multicity
-    from scorer import score_job
+    from scorer import scam_flags, score_job
 
     config = load_config(user_id=user_id)
     topic = config.get("ntfy_topic", "")
@@ -268,6 +268,8 @@ def run_alerts(*, user_id: int) -> dict:
             if jid in seen_ids:
                 continue
             seen_ids.add(jid)
+            if scam_flags(j):
+                continue
 
             score = score_job(resume_text, j["description"]) if resume_text else 0
             if score >= min_score or not resume_text:

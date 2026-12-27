@@ -41,10 +41,8 @@ if not profile:
 
 # ── Cached fetch wrappers ──────────────────────────────────────────
 @st.cache_data(ttl=1800, show_spinner=False)
-def _cached_fetch_multicity(role: str, cities_key: str, num: int, companies_key: str = ""):
-    cities = [c for c in cities_key.split("|||") if c]
-    companies = [c for c in companies_key.split("|||") if c]
-    return fetch_jobs_multicity(role, cities, num, companies=companies)
+def _cached_fetch_multicity(role: str, cities: tuple, num: int, companies: tuple = ()):
+    return fetch_jobs_multicity(role, list(cities), num, companies=list(companies)[:MAX_COMPANIES])
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -498,10 +496,8 @@ if submitted:
                 st.error("Select at least one city, or list companies to watch.")
             else:
                 with st.spinner("Searching…"):
-                    cities_key = "|||".join(sorted(selected_cities))
-                    jobs = _cached_fetch_multicity(
-                        role.strip(), cities_key, num, "|||".join(companies)
-                    )
+                    cities_key = tuple(sorted(selected_cities))
+                    jobs = _cached_fetch_multicity(role.strip(), cities_key, num, tuple(companies))
                 if companies:
                     _matched = [(c, resolve_board(c)) for c in companies]
                     st.caption(

@@ -158,7 +158,8 @@ def test_fetch_warnings_are_per_caller_not_process_wide():
         t.start()
     for t in ts:
         t.join()
-    assert seen == {"alice": [("alice careers", "down")], "bob": [("bob careers", "down")]}
+    assert [w[0] for w in seen["alice"]] == ["alice careers"]
+    assert [w[0] for w in seen["bob"]] == ["bob careers"]
 
 
 def test_worker_thread_warnings_reach_their_caller(monkeypatch):
@@ -176,3 +177,23 @@ def test_scam_flags_survive_newlines_and_odd_spaces():
 
     assert scam_flags({"description": "Please pay\nthe starter kit fee first."})
     assert scam_flags({"description": "Interviews  are held​ via Telegram."})
+
+
+def test_warnings_never_carry_credentials_and_cap_holds(monkeypatch):
+    import job_fetcher as jf
+    from scorer import scam_flags
+
+    jf.get_fetch_warnings()
+    jf._warn(
+        "Adzuna", "401 Client Error for url: https://api.adzuna.com/v1/x?app_id=AID&app_key=SECRET"
+    )
+    ((src, msg),) = jf.get_fetch_warnings()
+    assert "SECRET" not in msg and "AID" not in msg and msg == "returned HTTP 401"
+
+    calls = []
+    monkeypatch.setattr(jf, "resolve_board", lambda c: calls.append(c))
+    jf.fetch_company_jobs("x", [f"c{i}" for i in range(40)])
+    assert len(calls) == jf.MAX_COMPANIES
+
+    assert scam_flags({"description": "Interview via Tele​gram"})
+    assert scam_flags({"description": "Interview via Tele­gram"})

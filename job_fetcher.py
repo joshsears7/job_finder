@@ -43,8 +43,22 @@ def get_fetch_warnings() -> list[tuple[str, str]]:
     return out
 
 
+_SECRET_IN_TEXT = re.compile(r"(\?|&)[^\s'\"]*|(app_key|app_id|api_key|key|token)=[^\s&'\"]+", re.I)
+
+
 def _warn(source: str, reason: str):
-    _warn_list().append((source, reason))
+    # Exception text from requests includes the URL, and Adzuna/JSearch put credentials in
+    # the query string: never pass that through to the page.
+    clean = _SECRET_IN_TEXT.sub("", reason)
+    logging.getLogger(__name__).info("source unavailable: %s: %s", source, clean)
+    m = re.search(r"\b([45]\d\d)\b", clean)
+    if m:
+        msg = f"returned HTTP {m.group(1)}"
+    elif re.search(r"timed? ?out|timeout", clean, re.I):
+        msg = "timed out"
+    else:
+        msg = "temporarily unavailable"
+    _warn_list().append((source, msg))
 
 
 def _index_jobs_async(jobs: list) -> None:
@@ -791,7 +805,8 @@ def fetch_company_jobs(
         return out
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futs = [_in_ctx(pool, _one, c) for c in companies if c.strip()][:MAX_COMPANIES]
+        selected = [c for c in companies if c.strip()][:MAX_COMPANIES]
+        futs = [_in_ctx(pool, _one, c) for c in selected]
         results = [f.result() for f in futs]
     return [j for batch in results for j in batch]
 

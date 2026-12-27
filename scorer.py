@@ -413,9 +413,18 @@ _SCAM_PATTERNS = [
 def scam_flags(job: dict) -> list[str]:
     # Collapse newlines, non-breaking and zero-width spaces: the patterns span words with
     # ".{0,40}", which stops at a newline, so "pay\nthe starter kit fee" would slip past.
-    text = unicodedata.normalize("NFKC", f"{job.get('title', '')} {job.get('description', '')}")
-    text = re.sub(r"[\s\u200b\u200c\u200d\ufeff]+", " ", text)
-    return list(dict.fromkeys(label for rx, label in _SCAM_PATTERNS if rx.search(text)))
+    raw = unicodedata.normalize("NFKC", f"{job.get('title', '')} {job.get('description', '')}")
+    # Invisible format characters (zero-width, soft hyphen) can hide inside a word
+    # ("Tele\u200bgram") or stand in for a space: check both readings.
+    joined = re.sub(r"\s+", " ", "".join(c for c in raw if unicodedata.category(c) != "Cf"))
+    spaced = re.sub(
+        r"\s+", " ", "".join(" " if unicodedata.category(c) == "Cf" else c for c in raw)
+    )
+    return list(
+        dict.fromkeys(
+            label for rx, label in _SCAM_PATTERNS if rx.search(joined) or rx.search(spaced)
+        )
+    )
 
 
 def ghost_score(job: dict) -> tuple:

@@ -276,7 +276,8 @@ def score_job(resume_text: str, job_description: str, job_title: str = "") -> in
     jd_skills = [s for s in COMMON_SKILLS if _skill_in_text(s, jd_lower)]
     if jd_skills:
         matched_count = sum(1 for s in jd_skills if _skill_in_text(s, resume_lower))
-        keyword_score = int(matched_count / len(jd_skills) * 100)
+        # floor of 5: one skill named and matched is weak evidence, not a 100% match
+        keyword_score = int(matched_count / max(len(jd_skills), 5) * 100)
     else:
         keyword_score = 50  # no tech-skill signals in JD; rely on semantic match
 

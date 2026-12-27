@@ -174,6 +174,76 @@ def send_notification(title: str, message: str, subtitle: str = ""):
         logging.getLogger(__name__).warning("suppressed error", exc_info=True)
 
 
+# Words that say the level or form of a job, not the field: "Trademark Associate" shares
+# "associate" with "Marketing Associate" but is a different career.
+_GENERIC_ROLE_WORDS = {
+    "analyst",
+    "associate",
+    "coordinator",
+    "representative",
+    "specialist",
+    "manager",
+    "executive",
+    "assistant",
+    "officer",
+    "lead",
+    "junior",
+    "senior",
+    "entry",
+    "level",
+    "intern",
+    "internship",
+    "graduate",
+    "trainee",
+    "rep",
+    "consultant",
+    "partner",
+    "staff",
+    "i",
+    "ii",
+    "iii",
+    "and",
+    "of",
+    "the",
+    "&",
+    "-",
+    "/",
+}
+_FIELD_SYNONYMS = {
+    "business development": [
+        "business development",
+        "sales development",
+        "bdr",
+        "sdr",
+        "partnerships",
+    ],
+    "marketing": ["marketing", "demand gen", "demand generation", "growth", "brand", "content"],
+    "operations": ["operations", "ops"],
+    "strategy": ["strategy", "strategic"],
+}
+
+
+def _role_fields(target_roles: list) -> set[str]:
+    fields = set()
+    for r in target_roles:
+        words = [w for w in re.findall(r"[a-z]+", r.lower()) if w not in _GENERIC_ROLE_WORDS]
+        if words:
+            fields.add(" ".join(words))
+    return fields
+
+
+def title_matches_roles(title: str, target_roles: list) -> bool:
+    t = " " + " ".join(re.findall(r"[a-z]+", (title or "").lower())) + " "
+    for field in _role_fields(target_roles):
+        terms = {field}
+        for key, syns in _FIELD_SYNONYMS.items():
+            if key in field:
+                terms.update(field.replace(key, s_) for s_ in syns)
+        if any(f" {term} " in t for term in terms):
+            return True
+    return False
+
+
 def _score_job_fast(
     resume_text: str, job_description: str, job_title: str, target_roles: list | None = None
 ) -> int:
@@ -333,25 +403,17 @@ def _score_job_fast(
 
     if not jd_hits:
         return 38
-    match_rate = len(overlap) / max(len(jd_hits), 1)
-    score = int(38 + match_rate * 52)
+    # A posting naming 3 keywords that the resume also has is not a 100% match: below 8
+    # keyword hits there isn't enough evidence for a high score.
+    match_rate = len(overlap) / max(len(jd_hits), 8)
+    score = int(35 + match_rate * 50)
 
-    # Title relevance gate — heavily penalize jobs whose title doesn't match any target role
     if target_roles:
-        jt_lower = job_title.lower()
-        # Extract meaningful words from target roles
-        role_words = set()
-        for r in target_roles:
-            for w in r.lower().split():
-                if len(w) > 3:
-                    role_words.add(w)
-        title_words = set(jt_lower.split())
-        # If title shares NO words with any target role, it's irrelevant
-        if not role_words & title_words:
+        if not title_matches_roles(job_title, target_roles):
             return max(0, score - 40)
-        # If title directly contains a target role string, bonus
-        if any(r.lower() in jt_lower or jt_lower in r.lower() for r in target_roles):
-            score = min(100, score + 12)
+        jt_lower = job_title.lower()
+        if any(r.lower() in jt_lower for r in target_roles):
+            score += 8
 
     # Entry-level / new grad boost
     if any(
@@ -366,9 +428,9 @@ def _score_job_fast(
             "1-2 years",
         ]
     ):
-        score = min(100, score + 8)
+        score += 5
 
-    return max(0, min(100, score))
+    return max(0, min(95, score))
 
 
 def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:

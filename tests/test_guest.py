@@ -340,3 +340,47 @@ def test_scanner_filters_for_entry_level_jobseeker(all_stores, monkeypatch):
     bs.run_scan(uid, desktop_notify=False)
     saved = {a["job_id"] for a in tracker.get_all(user_id=uid)}
     assert saved == {"ok"}, saved
+
+
+def test_title_gate_rejects_shared_generic_words():
+    import background_scanner as bs
+
+    roles = [
+        "Marketing Associate",
+        "Business Development Representative",
+        "Operations Analyst",
+        "Product Marketing Associate",
+        "Strategy Analyst",
+    ]
+    for good in [
+        "Sales Development Representative (SDR)",
+        "Demand Gen Associate",
+        "People Operations Associate",
+        "Strategy and Operations Analyst - London",
+        "Product Marketing Manager",
+    ]:
+        assert bs.title_matches_roles(good, roles), good
+    for bad in [
+        "Trademark Associate",
+        "Privacy Analyst",
+        "Product Designer - Marketplace",
+        "Chef Recruiting Associate",
+        "Data Analyst",
+    ]:
+        assert not bs.title_matches_roles(bad, roles), bad
+
+
+def test_fast_score_needs_evidence_for_high_scores():
+    import background_scanner as bs
+
+    resume = "marketing campaign seo crm"
+    thin = bs._score_job_fast(
+        resume, "marketing campaign seo", "Marketing Associate", ["Marketing Associate"]
+    )
+    assert thin < 80, thin
+    assert (
+        bs._score_job_fast(
+            resume * 5, "x " * 50 + "marketing", "Marketing Associate", ["Marketing Associate"]
+        )
+        <= 95
+    )

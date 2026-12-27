@@ -199,6 +199,16 @@ from utils import IS_CLOUD as _IS_CLOUD
 
 # Auto Apply drives a local Chrome window, which a cloud server doesn't have.
 _auto_apply = [] if _IS_CLOUD else [st.Page("pages/12_AutoApply.py", title="Auto Apply")]
+# Macro data and platform usage/quality stats are for the site owner, not job seekers. The pages
+# check is_admin themselves too, since a page URL works without the nav entry.
+_admin_pages = (
+    [
+        st.Page("pages/7_Market.py", title="Market Intel"),
+        st.Page("pages/10_Stats.py", title="Platform Stats"),
+    ]
+    if _auth.is_admin(st.session_state.get("active_user_id", 0))
+    else []
+)
 _pg = st.navigation(
     [
         st.Page(_dashboard, title="Dashboard", default=True),
@@ -211,8 +221,7 @@ _pg = st.navigation(
         st.Page("pages/4_Write.py", title="Write"),
         st.Page("pages/3_LinkedIn.py", title="LinkedIn"),
         st.Page("pages/8_Profile.py", title="My Profile"),
-        st.Page("pages/7_Market.py", title="Market Intel"),
-        st.Page("pages/10_Stats.py", title="Analytics"),
+        *_admin_pages,
         *_auto_apply,
     ]
 )

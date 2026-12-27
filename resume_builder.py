@@ -161,23 +161,7 @@ def rebuild_resume(
 
 
 def _schema() -> dict:
-    # Structured outputs need every object closed and every property required.
-    def close(node):
-        if isinstance(node, dict):
-            if node.get("type") == "object":
-                node["additionalProperties"] = False
-                node["required"] = list(node.get("properties", {}))
-            for v in node.values():
-                close(v)
-        elif isinstance(node, list):
-            for v in node:
-                close(v)
-        return node
-
-    schema = Rebuild.model_json_schema()
-    for d in schema.get("$defs", {}).values():
-        d.pop("title", None)
-    return close(schema)
+    return claude_ai.json_schema(Rebuild)
 
 
 def _friendly(e: Exception) -> str:

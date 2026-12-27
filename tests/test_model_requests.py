@@ -42,3 +42,65 @@ def test_final_text_refusal_and_cap_before_text_are_errors():
     assert c._final_text(_msg("refusal"))[0] is None
     text, err = c._final_text(_msg("max_tokens", SimpleNamespace(type="thinking", thinking="")))
     assert text is None and "room" in err
+
+
+def test_schema_goes_into_output_config_on_both_generations():
+    schema = {"type": "object", "properties": {}, "additionalProperties": False, "required": []}
+    _, kw = c._messages_api(CLIENT, "claude-sonnet-5-5", 500, "s", "u", schema)
+    assert kw["output_config"]["format"]["schema"] is schema and kw["output_config"]["effort"]
+    _, kw = c._messages_api(CLIENT, "claude-haiku-4-5", 500, "s", "u", schema)
+    assert kw["output_config"] == {"format": {"type": "json_schema", "schema": schema}}
+
+
+def _fake_call(text, seen=None):
+    def call(system, user, max_tokens=2048, retries=2, model=None, schema=None):
+        if seen is not None:
+            seen.update(user=user, model=model, schema=schema)
+        return text
+
+    return call
+
+
+def test_prep_pack_parses_and_sends_full_posting(monkeypatch):
+    import json
+
+    import interview_prep as ip
+
+    pack = {
+        "role_summary": "Analyst role.",
+        "questions": [
+            {
+                "question": "Why us?",
+                "category": "Motivation",
+                "why_they_ask": "Fit.",
+                "your_material": "GrowthCo dashboards",
+                "answer_outline": ["a", "b", "c"],
+            }
+        ],
+        "likely_concerns": [{"concern": "No SaaS", "how_to_address": "Be direct"}],
+        "questions_to_ask": [{"question": "What matters?", "why": "Priorities"}],
+    }
+    seen = {}
+    monkeypatch.setattr(c, "_call_claude", _fake_call(json.dumps(pack), seen))
+    out = ip.prep_pack("resume", {"title": "Analyst", "company": "Acme", "description": "x" * 7000})
+    assert out["questions"][0]["your_material"] == "GrowthCo dashboards"
+    assert "x" * 7000 in seen["user"] and seen["model"] == c._SONNET and seen["schema"]
+
+
+def test_prep_pack_bad_output_is_an_error(monkeypatch):
+    import interview_prep as ip
+
+    monkeypatch.setattr(c, "_call_claude", _fake_call("not json"))
+    assert ip.prep_pack("resume", {"title": "A", "company": "B"}) is None
+    assert c.get_last_error()
+
+
+def test_headlines_are_not_truncated(monkeypatch):
+    import json
+
+    long = "x" * 230
+    monkeypatch.setattr(
+        c, "_call_claude", _fake_call(json.dumps({"headlines": ["a", long, "c", "d"]}))
+    )
+    out = c.generate_headlines_claude({"raw_text": "r"})
+    assert out == ["a", long, "c"]  # over-limit shown with a warning, not cut mid-word

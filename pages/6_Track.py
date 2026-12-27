@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 import streamlit as st
@@ -15,7 +16,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_pipeline, tab_followup, tab_crm = st.tabs(["Pipeline", "Follow-Ups", "Network CRM"])
+tab_pipeline, tab_followup, tab_crm, tab_scanner, tab_ab = st.tabs(
+    ["Pipeline", "Follow-Ups", "Network CRM", "Scanner History", "Resume Versions"]
+)
+# Scanner history and resume A/B moved here from the old Analytics page (now admin-only).
+user_id = st.session_state.get("active_user_id", 1)
 
 # ── Pipeline ──────────────────────────────────────────────────────
 with tab_pipeline:
@@ -418,3 +423,237 @@ with tab_crm:
                     if st.button("🗑 Delete", key=f"crm_del_{c['id']}", use_container_width=True):
                         tracker.delete_contact(c["id"], user_id=_uid)
                         st.rerun()
+
+
+# ── Scanner history ──
+with tab_scanner:
+    st.markdown(
+        "<div class='section-tag'>Background Scanner Run History</div>", unsafe_allow_html=True
+    )
+    user_id = st.session_state.get("active_user_id", 1)
+    runs = tracker.get_scanner_runs(limit=50, user_id=user_id)
+
+    if not runs:
+        st.markdown(
+            "<div class='card' style='text-align:center;padding:32px'>"
+            "<div style='font-size:1.5rem;margin-bottom:8px'>🔍</div>"
+            "<div style='font-weight:700;color:#f1f5f9;margin-bottom:6px'>No scanner runs yet</div>"
+            "<div style='color:#64748b;font-size:13px'>The background scanner runs on the schedule you set in My Profile → Scanner Config. "
+            "It will appear here after its first run.</div>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        # Summary metrics
+        total_found = sum(r.get("jobs_found", 0) for r in runs)
+        total_saved = sum(r.get("jobs_saved", 0) for r in runs)
+        total_notified = sum(r.get("jobs_notified", 0) for r in runs)
+        avg_duration = sum(r.get("duration_secs", 0) for r in runs) / len(runs)
+
+        sc1, sc2, sc3, sc4 = st.columns(4)
+        sc1.metric("Total Runs", len(runs))
+        sc2.metric("Jobs Found", total_found)
+        sc3.metric("Jobs Auto-Saved", total_saved)
+        sc4.metric("Push Alerts Sent", total_notified)
+
+        st.divider()
+
+        # Chart — jobs found per run
+        try:
+            import pandas as pd
+
+            df = pd.DataFrame(runs)
+            df["run_at"] = pd.to_datetime(df["run_at"])
+            df = df.sort_values("run_at")
+            df = df.rename(
+                columns={
+                    "run_at": "Run Date",
+                    "jobs_found": "Jobs Found",
+                    "jobs_saved": "Auto-Saved",
+                    "jobs_notified": "Alerts Sent",
+                }
+            )
+            st.markdown("<div class='section-tag'>Jobs Found per Run</div>", unsafe_allow_html=True)
+            st.bar_chart(df.set_index("Run Date")[["Jobs Found", "Auto-Saved"]], height=220)
+        except Exception:
+            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
+
+        # Run table
+        st.markdown(
+            "<div class='section-tag' style='margin-top:16px'>Run Log</div>", unsafe_allow_html=True
+        )
+        for r in runs[:20]:
+            run_at = (r.get("run_at") or "")[:16].replace("T", " ")
+            found = r.get("jobs_found", 0)
+            saved = r.get("jobs_saved", 0)
+            notified = r.get("jobs_notified", 0)
+            dur = r.get("duration_secs", 0)
+            roles = xe(r.get("roles_scanned") or "—")
+            cities = xe(r.get("cities_scanned") or "—")
+            st.markdown(
+                f"<div class='card-slate' style='padding:10px 16px;margin-bottom:6px;font-size:12.5px'>"
+                f"<div style='display:flex;justify-content:space-between'>"
+                f"<span style='color:#e2e8f0;font-weight:600'>{run_at}</span>"
+                f"<span style='color:#64748b'>{dur:.0f}s</span>"
+                f"</div>"
+                f"<div style='color:#64748b;margin-top:4px'>"
+                f"<b style='color:#3b82f6'>{found}</b> found · "
+                f"<b style='color:#10b981'>{saved}</b> saved · "
+                f"<b style='color:#f59e0b'>{notified}</b> notified"
+                f"</div>"
+                f"<div style='color:#475569;margin-top:2px;font-size:11px'>"
+                f"Roles: {roles} · Cities: {cities}"
+                f"</div>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+
+
+# ── Resume versions ──
+with tab_ab:
+    # Resume version A/B stats (legacy tracker-based)
+    vstats = tracker.get_version_stats(user_id=user_id)
+    if vstats:
+        st.divider()
+        st.markdown(
+            "<div class='section-tag'>Resume Version A/B Performance</div>",
+            unsafe_allow_html=True,
+        )
+        for vname, vs in vstats.items():
+            cols = st.columns([2, 1, 1, 1, 1])
+            cols[0].markdown(
+                f"<div style='font-size:13px;font-weight:600;color:#f1f5f9;padding-top:4px'>{xe(vname)}</div>",
+                unsafe_allow_html=True,
+            )
+            cols[1].metric("Applied", vs.get("applied", 0))
+            cols[2].metric("Interviews", vs.get("interview", 0))
+            cols[3].metric("Offers", vs.get("offer", 0))
+            cols[4].metric("Response %", f"{vs.get('response_rate', 0)}%")
+
+    st.markdown("<div class='section-tag'>Resume A/B Testing</div>", unsafe_allow_html=True)
+    st.caption(
+        "Track multiple resume versions against real outcomes. "
+        "Apply with Version A to 10 jobs and Version B to 10 more — "
+        "then see which gets more responses."
+    )
+
+    try:
+        from ab_testing import (
+            log_application,
+            version_comparison,
+        )
+
+        comparison = version_comparison(user_id=st.session_state.get("active_user_id", 1))
+        ab_stats = comparison["stats"]
+
+        if not ab_stats:
+            st.markdown(
+                alert("No resume versions tracked yet. Add a version below to start.", "blue"),
+                unsafe_allow_html=True,
+            )
+        else:
+            if comparison.get("insight"):
+                st.markdown(
+                    f"<div class='card-slate' style='padding:14px 18px;border-left:3px solid #10b981;margin-bottom:16px'>"
+                    f"<div style='font-size:13.5px;color:#e2e8f0'>{xe(comparison['insight'])}</div>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+
+            # Version comparison table
+            _header_cols = st.columns([3, 1, 1, 1, 1, 1, 1])
+            _header_cols[0].markdown(
+                "<div style='font-size:11px;font-weight:700;color:#64748b'>VERSION</div>",
+                unsafe_allow_html=True,
+            )
+            for _lbl, _ci in [
+                ("APPS", 1),
+                ("RESPONSES", 2),
+                ("INTERVIEWS", 3),
+                ("OFFERS", 4),
+                ("RESP %", 5),
+                ("AVG DAYS", 6),
+            ]:
+                _header_cols[_ci].markdown(
+                    f"<div style='font-size:11px;font-weight:700;color:#64748b'>{_lbl}</div>",
+                    unsafe_allow_html=True,
+                )
+
+            best_id = comparison.get("best_response", {}).get("id")
+            for vs_row in ab_stats:
+                is_best = vs_row["id"] == best_id and vs_row.get("apps", 0) >= 3
+                row_bg = (
+                    "border-left:3px solid #10b981" if is_best else "border-left:3px solid #1e293b"
+                )
+                cols = st.columns([3, 1, 1, 1, 1, 1, 1])
+                cols[0].markdown(
+                    f"<div style='font-size:13px;font-weight:600;color:#f1f5f9;padding-top:4px'>"
+                    f"{'🏆 ' if is_best else ''}{xe(vs_row['name'])}"
+                    f"<span style='font-size:11px;color:#64748b;margin-left:6px'>{xe(vs_row.get('label', ''))}</span>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+                cols[1].metric("", vs_row.get("apps", 0))
+                cols[2].metric("", vs_row.get("responses", 0))
+                cols[3].metric("", vs_row.get("interviews", 0))
+                cols[4].metric("", vs_row.get("offers", 0))
+                rr = vs_row.get("response_rate", 0)
+                rr_color = "#10b981" if rr >= 20 else "#f59e0b" if rr >= 10 else "#ef4444"
+                cols[5].markdown(
+                    f"<div style='font-size:18px;font-weight:900;color:{rr_color};padding-top:4px'>{rr}%</div>",
+                    unsafe_allow_html=True,
+                )
+                cols[6].markdown(
+                    f"<div style='font-size:14px;color:#64748b;padding-top:6px'>{vs_row.get('avg_days') or '—'}</div>",
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    "<div style='border-bottom:1px solid #1e293b;margin:4px 0'></div>",
+                    unsafe_allow_html=True,
+                )
+
+        st.markdown("---")
+
+        # Add new version
+        with st.expander("➕ Track a new resume version"):
+            ab_vname = st.text_input(
+                "Version name", placeholder="e.g. Version A — Skills focus", key="ab_vname"
+            )
+            ab_vlabel = st.text_input(
+                "Short label (optional)", placeholder="e.g. No objective", key="ab_vlabel"
+            )
+            ab_vtext = st.text_area(
+                "Paste resume text (for comparison)", height=120, key="ab_vtext"
+            )
+            if st.button("Save Version", key="ab_save_ver") and ab_vname:
+                from ab_testing import save_version as _sv
+
+                _sv(
+                    ab_vname, ab_vtext, ab_vlabel, user_id=st.session_state.get("active_user_id", 1)
+                )
+                st.success(f"Version '{ab_vname}' saved.")
+                st.rerun()
+
+        # Log an application against a version
+        with st.expander("📝 Log an application"):
+            if ab_stats:
+                ver_opts = {f"{s['name']} (ID {s['id']})": s["id"] for s in ab_stats}
+                chosen_ver = st.selectbox(
+                    "Resume version used", list(ver_opts.keys()), key="ab_log_ver"
+                )
+                ab_title = st.text_input("Job title", key="ab_log_title")
+                ab_company = st.text_input("Company", key="ab_log_co")
+                if st.button("Log Application", key="ab_log_btn") and ab_title and ab_company:
+                    log_application(
+                        ver_opts[chosen_ver],
+                        ab_title,
+                        ab_company,
+                        user_id=st.session_state.get("active_user_id", 1),
+                    )
+                    st.success("Logged.")
+                    st.rerun()
+            else:
+                st.caption("Add a resume version first.")
+
+    except Exception as e:
+        st.error(f"A/B testing unavailable: {e}")

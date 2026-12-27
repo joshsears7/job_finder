@@ -32,7 +32,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `claude_ai.py` | Claude API calls (Haiku 5.5 low effort, Sonnet 5.5 medium + server fallback), quota, streaming |
 | `resume_builder.py` | Full resume rebuild (Opus 5.5, structured outputs, server-side fallback) + DOCX/PDF renderers + fact check |
 | `writing_suite.py` | Write page prompts (application questions, outreach emails, bio) — Claude-first, template fallback |
-| `ai_tools.py` | ATS scanner, skill gap analysis, interview question generation |
+| `ai_tools.py` | Keyword ATS scan, skill gap analysis, template fallbacks |
 | `job_fetcher.py` | Multi-source job search — Adzuna, Jobicy, Muse, Remotive, Arbeitnow |
 | `job_market.py` | FRED macro data, BLS projections, RSS news feeds |
 | `market_intel.py` | HackerNews hiring signals, GitHub trending, Jobicy skill counts |
@@ -52,6 +52,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `job_alerts.py` | ntfy push notification system |
 | `background_scanner.py` | Scheduled job scanner daemon — cloud-aware, no-op notifications on cloud |
 | `utils.py` | CSS injection, shared HTML helpers, xe() XSS escaping |
+| `interview_prep.py` | Interview prep pack + answer feedback (Sonnet 5.5, structured outputs) |
 | `rebuild_ui.py` | The rebuild panel, shared by Resume (free-form) and Apply (per job) |
 
 ### Pages (pages/)
@@ -59,19 +60,19 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 |------|------|
 | `1_Resume.py` | Resume — Rebuild with AI (full rewrite + Word/PDF), Review, Bullet Coach, Edit & Versions |
 | `2_Jobs.py` | Job Search — multi-source search, filters, fit scoring |
-| `3_LinkedIn.py` | LinkedIn Optimizer — headlines, about, cold DMs, salary negotiation |
+| `3_LinkedIn.py` | LinkedIn — AI profile review (vs resume), headlines, About, messages, skills |
 | `4_Write.py` | Write — application questions, outreach emails, offer comparison, search strategy |
-| `5_Interview.py` | Interview Prep — question bank, STAR stories, AI coaching |
-| `6_Track.py` | Application Tracker — kanban pipeline, follow-up calendar |
-| `7_Market.py` | Market Intelligence — FRED data, BLS projections, HN signals |
+| `5_Interview.py` | Interview Prep — AI prep pack per job + graded practice, STAR stories, salary scripts, debrief |
+| `6_Track.py` | Track — pipeline, follow-ups, network CRM, scanner history, resume-version A/B |
+| `7_Market.py` | Market Intelligence — admin only (nav + page check) |
 | `8_Profile.py` | My Profile — preferences, scanner config, job alerts |
 | `9_Apply.py` | Apply — one job: tailored resume (rebuild_ui) + cover letter + track applied + thank-you |
-| `10_Stats.py` | Analytics — usage stats, scanner history, pipeline overview |
+| `10_Stats.py` | Platform Stats — usage events, AI output quality; admin only |
 | `11_Company.py` | Company Research — agentic Claude Sonnet dossier |
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 180 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 184 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -149,3 +150,9 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 - Show streamed model text with `utils.stream_plain`, never `st.write_stream` (Markdown: a posting
   could steer the model into an image link the browser fetches). Model text in HTML cards goes
   through `st.html` with `xe()` values, not `st.markdown(..., unsafe_allow_html=True)`.
+- Structured JSON from Claude: `_call_claude(..., schema=claude_ai.json_schema(PydanticModel))`,
+  then `model_validate`. Don't parse numbered lists or strip code fences.
+- Admin-only pages (Market Intel, Platform Stats) check `auth.is_admin` on the page itself, not just
+  in the nav: a page URL works without a nav entry.
+- Streamlit expanders re-mount closed when element positions shift between runs; after an action
+  that adds a results section (e.g. building the prep pack), `st.rerun()` before showing it.

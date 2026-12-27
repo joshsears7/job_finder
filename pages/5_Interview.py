@@ -6,13 +6,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import tracker
-from ai_tools import generate_interview_questions
+from linkedin_editor import generate_salary_negotiation
 from utils import alert, inject_css, stream_plain, xe
 
 inject_css()
 
 st.markdown(
-    "<div class='page-title'>Interview Prep</div><div class='page-sub'>Tailored question banks, STAR story builder, salary coaching, and smart questions to ask your interviewer.</div>",
+    "<div class='page-title'>Interview Prep</div><div class='page-sub'>Prepare for a specific interview, practice your answers with feedback, and keep your best stories ready.</div>",
     unsafe_allow_html=True,
 )
 
@@ -27,197 +27,196 @@ if not profile:
     )
     st.stop()
 
-tab_qs, tab_star, tab_salary, tab_ask, tab_debrief = st.tabs(
-    ["Question Bank", "STAR Story Builder", "Salary Coach", "Questions to Ask", "Post-Interview"]
+tab_qs, tab_star, tab_salary, tab_debrief = st.tabs(
+    ["Prep Pack", "STAR Stories", "Salary & Questions to Ask", "After the Interview"]
 )
+# Salary coaching and questions-to-ask are both short static guides: one tab.
+tab_ask = tab_salary
 
 # ── Question Bank ─────────────────────────────────────────────────
 with tab_qs:
-    st.markdown("<div class='section-tag'>Job Context</div>", unsafe_allow_html=True)
+    import interview_prep
+    from claude_ai import claude_available, get_last_error
+    from rebuild_ui import _md
 
-    all_saved = tracker.get_all(user_id=st.session_state.get("active_user_id", 1))
-    job_list = [
-        (a["title"], a["company"], a.get("url", ""), "")
-        for a in all_saved
-        if a["status"] in ("applied", "interview", "saved")
-    ]
-    searched = st.session_state.get("jobs", [])
-    for j in searched:
-        job_list.append((j["title"], j["company"], j.get("url", ""), j.get("description", "")))
-
-    use_saved = st.checkbox(
-        "Use a saved/applied job for context", value=bool(job_list), key="iq_use_saved"
+    _uid = st.session_state.get("active_user_id", 1)
+    st.markdown(
+        "<div class='page-sub'>A prep pack for one interview: the questions this employer is "
+        "most likely to ask, which of your experiences to use for each, the gaps they will probe, "
+        "and questions to ask them. Then practice any answer and get graded.</div>",
+        unsafe_allow_html=True,
     )
-    job_ctx = None
-    if use_saved and job_list:
-        labels = [f"{t} @ {c}" for t, c, u, d in job_list]
-        idx = st.selectbox(
-            "Select job",
-            range(len(labels)),
-            format_func=lambda i: labels[i],
-            key="iq_job_sel",
-            label_visibility="collapsed",
+    _jobs = []
+    for a in tracker.get_all(user_id=_uid):
+        if a["status"] in ("saved", "applied", "interview"):
+            _jobs.append(
+                {
+                    "key": f"saved_{a['id']}",
+                    "title": a["title"],
+                    "company": a["company"],
+                    "description": a.get("description") or "",
+                    "label": f"{a['title']} @ {a['company']}"
+                    + (" (interviewing)" if a["status"] == "interview" else ""),
+                }
+            )
+    for j in st.session_state.get("jobs", []):
+        _jobs.append({**j, "key": j["id"], "label": f"{j['title']} @ {j['company']} (search)"})
+    _jobs.sort(key=lambda j: "(interviewing)" not in j["label"])
+    _labels = [j["label"] for j in _jobs] + ["Another job (type it in)"]
+    _pick = st.selectbox(
+        "Interview for", range(len(_labels)), format_func=lambda i: _labels[i], key="iq_pick"
+    )
+    _base = _jobs[_pick] if _pick < len(_jobs) else {"key": "manual"}
+    with st.expander("Job details", expanded=not (_base.get("description") or "").strip()):
+        c1, c2 = st.columns(2)
+        job = {
+            "title": c1.text_input(
+                "Job title", value=_base.get("title", ""), key=f"iq_t_{_base['key']}"
+            ),
+            "company": c2.text_input(
+                "Company", value=_base.get("company", ""), key=f"iq_c_{_base['key']}"
+            ),
+            "description": st.text_area(
+                "Job description",
+                value=_base.get("description", ""),
+                height=140,
+                key=f"iq_d_{_base['key']}",
+                placeholder="Paste the posting: the questions are built from it.",
+            ),
+        }
+
+    packs = st.session_state.setdefault("prep_packs", {})
+    pack = packs.get(_base["key"])
+    ready = bool(job["title"] and job["company"])
+    if not claude_available():
+        st.warning("AI prep isn't configured on this server.")
+    elif st.button(
+        ("Rebuild my prep pack" if pack else "Build my prep pack") + " (about 30-45 seconds)",
+        type="secondary" if pack else "primary",
+        disabled=not ready,
+        key="iq_go",
+    ):
+        import profile_store as _ps_pack
+
+        with st.spinner("Preparing your interview pack..."):
+            res = interview_prep.prep_pack(
+                profile["raw_text"], job, _ps_pack.get_star_stories(user_id=_uid)
+            )
+        if res is None:
+            st.error(get_last_error() or "Couldn't build the prep pack. Try again.")
+        else:
+            packs[_base["key"]] = {**res, "job": job}
+            # Rerun so the pack first renders in its steady layout: otherwise the build run's
+            # extra elements shift positions and the next rerun re-creates the expanders closed.
+            st.rerun()
+    if not ready:
+        st.caption("Pick a job or add its title and company to start.")
+
+    if pack:
+        st.html(
+            "<div class='card' style='padding:16px 20px;line-height:1.55'>"
+            "<div style='font-size:11px;font-weight:800;color:#60a5fa;letter-spacing:.08em'>"
+            f"WHAT THIS INTERVIEW IS ABOUT</div><div style='margin-top:6px'>{xe(pack['role_summary'])}</div></div>"
         )
-        t, c, u, d = job_list[idx]
-        job_ctx = {"title": t, "company": c, "url": u, "description": d}
-
-    c1, c2 = st.columns(2)
-    manual_title = c1.text_input(
-        "Job title",
-        value=job_ctx["title"] if job_ctx else "",
-        placeholder="e.g. Marketing Analyst Intern",
-        key="iq_title",
-    )
-    manual_company = c2.text_input(
-        "Company",
-        value=job_ctx["company"] if job_ctx else "",
-        placeholder="e.g. Deloitte",
-        key="iq_company",
-    )
-    jd_paste = st.text_area(
-        "Paste job description (optional — improves question relevance)",
-        value=job_ctx.get("description", "") if job_ctx else "",
-        height=100,
-        key="iq_jd",
-    )
-
-    job = {
-        "title": manual_title or (job_ctx["title"] if job_ctx else "this role"),
-        "company": manual_company or (job_ctx["company"] if job_ctx else "the company"),
-        "description": jd_paste or (job_ctx.get("description", "") if job_ctx else ""),
-    }
-
-    if st.button("Generate Question Bank", type="primary", key="gen_qs"):
-        with st.spinner(
-            "Building tailored question bank — loading AI model on first run (30–60 s)…"
-        ):
-            qs = generate_interview_questions(profile, job)
-            st.session_state["interview_qs"] = qs
-
-    qs = st.session_state.get("interview_qs", [])
-    if qs:
+        order = ["Motivation", "Behavioral", "Role skills", "Technical", "Gap"]
+        qs = sorted(
+            pack["questions"],
+            key=lambda q: order.index(q["category"]) if q["category"] in order else 9,
+        )
+        st.markdown("<div class='section-tag'>Likely questions</div>", unsafe_allow_html=True)
+        feedback = st.session_state.setdefault("iq_feedback", {})
+        for n, q in enumerate(qs):
+            with st.expander(f"{_md(q['category'])}: {_md(q['question'])}"):
+                st.html(
+                    "<div style='line-height:1.6;font-size:13.5px'>"
+                    f"<div style='color:#94a3b8'><b>Why they ask:</b> {xe(q['why_they_ask'])}</div>"
+                    f"<div style='margin-top:6px;color:#6ee7b7'><b>Use:</b> {xe(q['your_material'])}</div>"
+                    "<ol style='margin:8px 0 0 18px;padding:0'>"
+                    + "".join(
+                        f"<li style='font-size:13.5px'>{xe(pt)}</li>" for pt in q["answer_outline"]
+                    )
+                    + "</ol></div>"
+                )
+                fk = f"{_base['key']}:{n}"
+                ans = st.text_area(
+                    "Practice: type your answer as you'd say it",
+                    key=f"iq_ans_{fk}",
+                    height=120,
+                )
+                if st.button(
+                    "Grade my answer", key=f"iq_grade_{fk}", disabled=len(ans.split()) < 15
+                ):
+                    with st.spinner("Reviewing your answer..."):
+                        fb = interview_prep.answer_feedback(
+                            q["question"], ans, profile["raw_text"], job
+                        )
+                    if fb is None:
+                        st.error(get_last_error() or "Couldn't review that answer. Try again.")
+                    else:
+                        feedback[fk] = fb
+                fb = feedback.get(fk)
+                if fb:
+                    color = {"Strong": "#10b981", "Good": "#3b82f6", "Needs work": "#f59e0b"}.get(
+                        fb["verdict"], "#ef4444"
+                    )
+                    st.html(
+                        f"<div style='border-left:3px solid {color};padding:10px 14px;line-height:1.55;font-size:13.5px'>"
+                        f"<div style='font-weight:800;color:{color}'>{xe(fb['verdict'])} · {int(fb['score'])}/100</div>"
+                        "<div style='margin-top:6px'><b>Working:</b><ul style='margin:2px 0 0 18px;padding:0'>"
+                        + "".join(
+                            f"<li style='font-size:13.5px'>{xe(x)}</li>" for x in fb["strengths"]
+                        )
+                        + "</ul></div><div style='margin-top:6px'><b>Fix:</b><ul style='margin:2px 0 0 18px;padding:0'>"
+                        + "".join(
+                            f"<li style='font-size:13.5px'>{xe(x)}</li>" for x in fb["improvements"]
+                        )
+                        + f"</ul></div><div style='margin-top:6px;color:#93c5fd'><b>Try opening with:</b> {xe(fb['stronger_opening'])}</div></div>"
+                    )
+        if pack["likely_concerns"]:
+            st.markdown(
+                "<div class='section-tag'>What they may push on</div>", unsafe_allow_html=True
+            )
+            for c in pack["likely_concerns"]:
+                st.html(
+                    "<div class='card' style='padding:12px 16px;margin-bottom:8px;line-height:1.55;font-size:13.5px'>"
+                    f"<div style='color:#fbbf24;font-weight:700'>{xe(c['concern'])}</div>"
+                    f"<div style='margin-top:4px'>{xe(c['how_to_address'])}</div></div>"
+                )
+        st.markdown("<div class='section-tag'>Questions to ask them</div>", unsafe_allow_html=True)
+        for a in pack["questions_to_ask"]:
+            st.html(
+                "<div style='margin-bottom:8px;line-height:1.5;font-size:13.5px'>"
+                f"<b>{xe(a['question'])}</b><div style='color:#94a3b8'>{xe(a['why'])}</div></div>"
+            )
         try:
             from pdf_export import interview_pdf as _ipdf
 
-            _pdf_bytes = _ipdf(
-                qs,
-                job_title=manual_title or (job_ctx["title"] if job_ctx else ""),
-                company=manual_company or (job_ctx["company"] if job_ctx else ""),
-                name=profile.get("name", "") if profile else "",
-            )
-            safe_co = (manual_company or (job_ctx["company"] if job_ctx else "questions")).replace(
-                " ", "_"
-            )[:20]
+            _items = [
+                {
+                    "question": q["question"],
+                    "type": q["category"],
+                    "hint": f"{q['why_they_ask']} Use: {q['your_material']} Outline: "
+                    + " / ".join(q["answer_outline"]),
+                }
+                for q in qs
+            ] + [
+                {"question": a["question"], "type": "Ask them", "hint": a["why"]}
+                for a in pack["questions_to_ask"]
+            ]
             st.download_button(
-                "⬇ Download Question Bank PDF",
-                data=_pdf_bytes,
-                file_name=f"interview_questions_{safe_co}.pdf",
-                mime="application/pdf",
-                use_container_width=True,
+                "Download prep pack (PDF)",
+                _ipdf(
+                    _items,
+                    job_title=job["title"],
+                    company=job["company"],
+                    name=profile.get("name", ""),
+                ),
+                f"Interview_Prep_{(job['company'] or 'job').replace(' ', '_')[:30]}.pdf",
+                "application/pdf",
             )
         except Exception:
-            logging.getLogger(__name__).warning("suppressed error", exc_info=True)
-        type_order = ["Technical", "Role-Specific", "Behavioral", "Situational", "Closing"]
-        grouped = {}
-        for q in qs:
-            t = q.get("type", "General")
-            grouped.setdefault(t, []).append(q)
+            logging.getLogger(__name__).warning("prep pack PDF failed", exc_info=True)
 
-        type_colors = {
-            "Technical": "#3b82f6",
-            "Role-Specific": "#8b5cf6",
-            "Behavioral": "#10b981",
-            "Situational": "#f59e0b",
-            "Closing": "#64748b",
-        }
-
-        for qtype in type_order:
-            if qtype not in grouped:
-                continue
-            color = type_colors.get(qtype, "#64748b")
-            st.markdown(
-                f"<div style='font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;"
-                f"color:{color};margin:20px 0 8px'>── {qtype} ──</div>",
-                unsafe_allow_html=True,
-            )
-            for item in grouped[qtype]:
-                with st.expander(item["question"]):
-                    st.markdown(
-                        f"<div style='background:#0d1424;border-left:3px solid {color};padding:12px 16px;"
-                        f"border-radius:0 8px 8px 0;font-size:13px;color:#93c5fd;line-height:1.65'>"
-                        f"💡 {xe(item['hint'])}</div>",
-                        unsafe_allow_html=True,
-                    )
-
-        # Also show remaining types not in type_order
-        for qtype, items in grouped.items():
-            if qtype in type_order:
-                continue
-            st.markdown(
-                f"<div style='font-size:11px;font-weight:800;text-transform:uppercase;color:#64748b;margin:16px 0 8px'>── {xe(qtype)} ──</div>",
-                unsafe_allow_html=True,
-            )
-            for item in items:
-                with st.expander(item["question"]):
-                    st.markdown(
-                        f"<div style='font-size:13px;color:#93c5fd;line-height:1.65'>💡 {xe(item['hint'])}</div>",
-                        unsafe_allow_html=True,
-                    )
-
-        # ── STAR story connector ──────────────────────────────────
-        stories = st.session_state.get("star_stories", [])
-        behavioral_qs = grouped.get("Behavioral", [])
-        if stories and behavioral_qs:
-            st.markdown("---")
-            st.markdown(
-                "<div style='font-size:11px;font-weight:800;text-transform:uppercase;"
-                "color:#10b981;margin:4px 0 10px;letter-spacing:.07em'>── Your STAR Stories — matched to these questions ──</div>",
-                unsafe_allow_html=True,
-            )
-            for bq in behavioral_qs:
-                q_text = bq["question"].lower()
-                # Simple keyword theme matching — no model needed
-                _THEMES = {
-                    "analyz": ["data", "analyz", "report", "dashboard", "metrics", "insights"],
-                    "lead": ["led", "lead", "team", "manag", "coordinat", "captain"],
-                    "adapt": ["adapt", "change", "new", "challenge", "pivot", "unexpected"],
-                    "initiat": [
-                        "initiat",
-                        "propos",
-                        "built",
-                        "created",
-                        "started",
-                        "without being asked",
-                    ],
-                    "communic": ["present", "communic", "explain", "stakeholder", "non-technical"],
-                }
-                best_match, best_score = None, 0
-                for story in stories:
-                    s_text = f"{story.get('title', '')} {story.get('action', '')} {story.get('result', '')}".lower()
-                    sc = 0
-                    for theme_kws in _THEMES.values():
-                        q_hits = sum(1 for kw in theme_kws if kw in q_text)
-                        s_hits = sum(1 for kw in theme_kws if kw in s_text)
-                        if q_hits > 0 and s_hits > 0:
-                            sc += q_hits + s_hits
-                    if sc > best_score:
-                        best_score, best_match = sc, story
-                if best_match and best_score > 0:
-                    st.markdown(
-                        f"<div style='border:1px solid #166534;border-radius:8px;padding:10px 14px;"
-                        f"margin-bottom:8px;background:#0f2a1a'>"
-                        f"<div style='font-size:11px;font-weight:700;color:#10b981;text-transform:uppercase;"
-                        f"letter-spacing:.05em;margin-bottom:4px'>Relevant STAR story for:</div>"
-                        f"<div style='font-size:12.5px;color:#94a3b8;font-style:italic;margin-bottom:8px'>"
-                        f'"{xe(bq["question"][:100])}{"…" if len(bq["question"]) > 100 else ""}"</div>'
-                        f"<div style='font-size:13px;font-weight:700;color:#6ee7b7'>📖 {xe(best_match['title'])}</div>"
-                        f"<div style='font-size:12px;color:#4ade80;margin-top:4px'>"
-                        f"Action: {xe(best_match['action'][:100])}{'…' if len(best_match.get('action', '')) > 100 else ''}</div>"
-                        f"<div style='font-size:12px;color:#4ade80'>"
-                        f"Result: {xe(best_match['result'][:100])}{'…' if len(best_match.get('result', '')) > 100 else ''}</div>"
-                        f"</div>",
-                        unsafe_allow_html=True,
-                    )
 
 # ── STAR Story Builder ────────────────────────────────────────────
 with tab_star:
@@ -418,6 +417,71 @@ with tab_salary:
     )
 
 # ── Questions to Ask ──────────────────────────────────────────────
+# ── Negotiation scripts (moved from LinkedIn: salary isn't a LinkedIn task) ──
+with tab_salary:
+    st.markdown("<div class='section-tag'>Salary Negotiation Scripts</div>", unsafe_allow_html=True)
+    st.caption("85% of employers have room to negotiate. Most people never ask.")
+
+    name_neg = profile.get("name", "")
+
+    c_n1, c_n2, c_n3 = st.columns(3)
+    offer_amt = c_n1.number_input(
+        "Current offer ($)", min_value=0, max_value=500000, value=65000, step=1000, key="neg_offer"
+    )
+    target_amt = c_n2.number_input(
+        "Your target ($)", min_value=0, max_value=500000, value=75000, step=1000, key="neg_target"
+    )
+    neg_co = c_n3.text_input("Company", placeholder="Goldman Sachs", key="neg_company")
+    neg_role = st.text_input("Role title", placeholder="Business Analyst", key="neg_role")
+
+    if st.button("Generate Negotiation Scripts", type="primary", key="gen_neg"):
+        if offer_amt == 0:
+            st.warning("Enter the offer amount to get negotiation scripts.")
+        elif target_amt <= offer_amt:
+            st.error("Your target must be higher than the current offer.")
+        else:
+            with st.spinner("Building your negotiation playbook…"):
+                scripts = generate_salary_negotiation(
+                    offer_amt, target_amt, neg_co, neg_role, name_neg
+                )
+                st.session_state["li_neg_scripts"] = scripts
+
+    scripts = st.session_state.get("li_neg_scripts")
+    if scripts:
+        gap = scripts["gap_pct"]
+        mid = scripts["mid"]
+        st.markdown(
+            f"<div class='card-blue' style='margin-bottom:16px'>"
+            f"<b>Gap: {gap}% above offer</b> · Midpoint: ${mid:,} · "
+            f"{'Well within normal range (under 20%)' if gap <= 20 else 'Significant ask — prepare strong justification'}"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+        with st.expander("📞 Opening Script (in-person / phone)", expanded=True):
+            st.text_area("Opening", value=scripts["opening"], height=180, key="neg_opening_display")
+
+        with st.expander("✉️ Counter-Offer Email"):
+            st.text_area(
+                "Counter email", value=scripts["counter_email"], height=260, key="neg_email_display"
+            )
+
+        with st.expander("🎯 Verbal Script (exact words to say)"):
+            st.text_area(
+                "Verbal script",
+                value=scripts["verbal_script"],
+                height=220,
+                key="neg_verbal_display",
+            )
+
+        with st.expander("💡 Negotiation Tips"):
+            for tip in scripts["notes"]:
+                st.markdown(
+                    f"<div style='color:#93c5fd;font-size:13px;margin-bottom:6px'>• {xe(tip)}</div>",
+                    unsafe_allow_html=True,
+                )
+
+
 with tab_ask:
     st.markdown(
         "<div class='section-tag'>Smart Questions to Ask Your Interviewer</div>",

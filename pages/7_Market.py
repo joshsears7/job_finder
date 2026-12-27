@@ -17,6 +17,12 @@ def _safe_url(url: str) -> str:
 
 inject_css()
 
+import auth as _auth_admin
+
+if not _auth_admin.is_admin(st.session_state.get("active_user_id", 0)):
+    st.error("This page is for site administrators.")
+    st.stop()
+
 st.markdown(
     "<div class='page-title'>Market Intelligence</div>"
     "<div class='page-sub'>Live economic data · BLS 10-year projections · Hiring signals from HackerNews & GitHub.</div>",

@@ -366,7 +366,7 @@ def writing_output_pdf(title, body, name="", job_title="", company=""):
 
 def interview_pdf(questions: list, job_title: str = "", company: str = "", name: str = ""):
     """
-    questions: list of {question, hint, type} dicts from generate_interview_questions()
+    questions: list of {question, hint, type} dicts (the Interview Prep pack)
     Returns: bytes
     """
     pdf = CareerPDF()

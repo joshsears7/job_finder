@@ -11,7 +11,6 @@ from linkedin_editor import (
     generate_cold_dm,
     generate_connection_request,
     generate_headlines,
-    generate_salary_negotiation,
     rewrite_bullets_for_linkedin,
     skills_to_add,
 )
@@ -35,15 +34,8 @@ if not profile:
     )
     st.stop()
 
-tab_headlines, tab_about, tab_msgs, tab_negotiate, tab_skills, tab_score = st.tabs(
-    [
-        "Headlines",
-        "About Section",
-        "Messages",
-        "Salary Negotiation",
-        "Skills to Add",
-        "Profile Score ↗",
-    ]
+tab_score, tab_headlines, tab_about, tab_msgs, tab_skills = st.tabs(
+    ["Profile Review", "Headlines", "About Section", "Messages", "Skills to Add"]
 )
 
 # ── Profile Score (moved to last — requires pasting profile text) ──
@@ -70,13 +62,48 @@ with tab_score:
         "Connections", min_value=0, max_value=30000, value=0, step=50, key="li_conn"
     )
 
-    if st.button("Analyze Profile", type="primary", key="li_analyze") and pasted.strip():
-        with st.spinner("Scoring your LinkedIn profile…"):
-            result = analyze_profile(pasted, target_role_score, has_photo, conn_count)
-            st.session_state["li_score_result"] = result
+    if st.button("Review my profile", type="primary", key="li_analyze") and pasted.strip():
+        from claude_ai import claude_available, get_last_error, review_linkedin_claude
+
+        with st.spinner("Reviewing your LinkedIn profile (about 15 seconds)..."):
+            st.session_state["li_score_result"] = analyze_profile(
+                pasted, target_role_score, has_photo, conn_count
+            )
+            st.session_state.pop("li_ai_review", None)
+            if claude_available():
+                rev = review_linkedin_claude(pasted, profile.get("raw_text", ""), target_role_score)
+                if rev is None:
+                    st.warning(
+                        get_last_error() or "The AI review failed; showing the checklist only."
+                    )
+                else:
+                    st.session_state["li_ai_review"] = rev
+
+    rev = st.session_state.get("li_ai_review")
+    if rev:
+        st.html(
+            "<div class='card' style='padding:18px 22px;line-height:1.6;font-size:13.5px'>"
+            f"<div style='font-size:22px;font-weight:800'>{int(rev['score'])}/100</div>"
+            f"<div style='color:#cbd5e1;margin-top:4px'>{xe(rev['summary'])}</div>"
+            "<div style='margin-top:12px;font-weight:700;color:#60a5fa'>Fix these first</div><ol style='margin:4px 0 0 18px;padding:0'>"
+            + "".join(f"<li style='font-size:13.5px'>{xe(f)}</li>" for f in rev["top_fixes"])
+            + "</ol>"
+            f"<div style='margin-top:12px'><b>Headline:</b> {xe(rev['headline_feedback'])}</div>"
+            f"<div style='margin-top:4px;color:#93c5fd'><b>Try:</b> {xe(rev['suggested_headline'])}</div>"
+            f"<div style='margin-top:8px'><b>About:</b> {xe(rev['about_feedback'])}</div>"
+            f"<div style='margin-top:8px'><b>Experience:</b> {xe(rev['experience_feedback'])}</div>"
+            + (
+                f"<div style='margin-top:8px'><b>Add these terms:</b> {xe(', '.join(rev['missing_keywords']))}</div>"
+                if rev["missing_keywords"]
+                else ""
+            )
+            + "</div>"
+        )
+        st.code(rev["suggested_headline"], language=None)
 
     result = st.session_state.get("li_score_result")
     if result:
+        st.markdown("<div class='section-tag'>Profile checklist</div>", unsafe_allow_html=True)
         sc = result["overall_score"]
         grade = result["grade"]
         asd = result["all_star_done"]
@@ -399,65 +426,3 @@ with tab_msgs:
             )
 
 # ── Salary Negotiation ────────────────────────────────────────────
-with tab_negotiate:
-    st.markdown("<div class='section-tag'>Salary Negotiation Scripts</div>", unsafe_allow_html=True)
-    st.caption("85% of employers have room to negotiate. Most people never ask.")
-
-    name_neg = profile.get("name", "")
-
-    c_n1, c_n2, c_n3 = st.columns(3)
-    offer_amt = c_n1.number_input(
-        "Current offer ($)", min_value=0, max_value=500000, value=65000, step=1000, key="neg_offer"
-    )
-    target_amt = c_n2.number_input(
-        "Your target ($)", min_value=0, max_value=500000, value=75000, step=1000, key="neg_target"
-    )
-    neg_co = c_n3.text_input("Company", placeholder="Goldman Sachs", key="neg_company")
-    neg_role = st.text_input("Role title", placeholder="Business Analyst", key="neg_role")
-
-    if st.button("Generate Negotiation Scripts", type="primary", key="gen_neg"):
-        if offer_amt == 0:
-            st.warning("Enter the offer amount to get negotiation scripts.")
-        elif target_amt <= offer_amt:
-            st.error("Your target must be higher than the current offer.")
-        else:
-            with st.spinner("Building your negotiation playbook…"):
-                scripts = generate_salary_negotiation(
-                    offer_amt, target_amt, neg_co, neg_role, name_neg
-                )
-                st.session_state["li_neg_scripts"] = scripts
-
-    scripts = st.session_state.get("li_neg_scripts")
-    if scripts:
-        gap = scripts["gap_pct"]
-        mid = scripts["mid"]
-        st.markdown(
-            f"<div class='card-blue' style='margin-bottom:16px'>"
-            f"<b>Gap: {gap}% above offer</b> · Midpoint: ${mid:,} · "
-            f"{'Well within normal range (under 20%)' if gap <= 20 else 'Significant ask — prepare strong justification'}"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
-
-        with st.expander("📞 Opening Script (in-person / phone)", expanded=True):
-            st.text_area("Opening", value=scripts["opening"], height=180, key="neg_opening_display")
-
-        with st.expander("✉️ Counter-Offer Email"):
-            st.text_area(
-                "Counter email", value=scripts["counter_email"], height=260, key="neg_email_display"
-            )
-
-        with st.expander("🎯 Verbal Script (exact words to say)"):
-            st.text_area(
-                "Verbal script",
-                value=scripts["verbal_script"],
-                height=220,
-                key="neg_verbal_display",
-            )
-
-        with st.expander("💡 Negotiation Tips"):
-            for tip in scripts["notes"]:
-                st.markdown(
-                    f"<div style='color:#93c5fd;font-size:13px;margin-bottom:6px'>• {xe(tip)}</div>",
-                    unsafe_allow_html=True,
-                )

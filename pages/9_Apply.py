@@ -10,7 +10,6 @@ from claude_ai import (
     claude_available,
     get_last_error,
     stream_cover_letter_claude,
-    stream_thankyou_claude,
 )
 from utils import alert, inject_css, stream_plain, xe
 
@@ -20,8 +19,8 @@ uid = st.session_state.get("active_user_id", 1)
 
 st.markdown(
     "<div class='page-title'>Apply</div><div class='page-sub'>Everything for one application: "
-    "your resume tailored to the posting, a cover letter, and a thank-you note for after the "
-    "interview.</div>",
+    "your resume tailored to the posting, a cover letter, and "
+    "tracking with a follow-up reminder.</div>",
     unsafe_allow_html=True,
 )
 
@@ -138,7 +137,7 @@ if letter:
         _log.warning("cover letter PDF failed", exc_info=True)
 
 # ── Apply and follow up ──────────────────────────────────────────
-st.markdown("<div class='section-tag'>4 · Apply and follow up</div>", unsafe_allow_html=True)
+st.markdown("<div class='section-tag'>4 · Apply and track it</div>", unsafe_allow_html=True)
 a1, a2 = st.columns(2)
 url = str(job.get("url", "")).strip()
 if url.startswith(("https://", "http://")):
@@ -161,29 +160,3 @@ if job["id"] != "manual" and status in (None, "saved"):
             st.rerun()
 elif status and status != "saved":
     a2.caption(f"Status in your tracker: {xe(status)}")
-
-with st.expander("Thank-you note (after the interview)"):
-    t1, t2 = st.columns(2)
-    who = t1.text_input("Interviewer name", placeholder="e.g. Sarah Chen", key="ap_ty_name")
-    topics = t2.text_input(
-        "What did you talk about?",
-        placeholder="e.g. partner dashboards, team structure",
-        key="ap_ty_topics",
-    )
-    if st.button("Write thank-you note", key="ap_ty_go", disabled=not (who and topics)):
-        with st.spinner("Writing your note..."):
-            note = stream_plain(
-                stream_thankyou_claude(
-                    interviewer_name=who,
-                    role=job["title"],
-                    company=job["company"],
-                    topics_discussed=topics,
-                    candidate_name=profile.get("name", ""),
-                    resume_text=profile.get("raw_text", ""),
-                )
-            )
-        st.session_state["ap_ty"] = note
-    if st.session_state.get("ap_ty"):
-        st.text_area(
-            "Edit before sending", value=st.session_state["ap_ty"], height=240, key="ap_ty_edit"
-        )

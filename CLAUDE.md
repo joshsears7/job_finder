@@ -117,7 +117,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 - New stores: add to `guest._STORES` and `guest._ensure_stores()`; export, account deletion and guest
   cleanup all walk that list.
 - Profile writers must create the row (`_ensure_row`); an UPDATE-only write silently loses data.
-- Watched companies come from public Greenhouse/Lever/Ashby feeds (`job_fetcher.fetch_company_jobs`), max 15.
+- Watched companies come from public Greenhouse/Lever/Ashby/SmartRecruiters/Recruitee feeds (`job_fetcher.fetch_company_jobs`), max 15.
 - Admin-only UI is keyed on `ADMIN_USER_IDS` (ids, never emails).
 - Fetch warnings are per caller (`job_fetcher._fetch_warnings` ContextVar); worker threads must be
   started with `_in_ctx(pool, fn, ...)`. Warnings carry only "HTTP <code>"/"timed out": request

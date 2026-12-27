@@ -197,3 +197,10 @@ def test_warnings_never_carry_credentials_and_cap_holds(monkeypatch):
 
     assert scam_flags({"description": "Interview via Tele​gram"})
     assert scam_flags({"description": "Interview via Tele­gram"})
+
+
+def test_scam_flags_ignore_variation_selectors_and_fillers():
+    from scorer import scam_flags
+
+    assert scam_flags({"description": "Interview via Tele️gram"})
+    assert scam_flags({"description": "Interview via Teleㅤgram"})

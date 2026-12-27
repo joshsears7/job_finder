@@ -6,6 +6,8 @@ from datetime import timedelta as _td
 
 _log = logging.getLogger(__name__)
 
+import re
+
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -54,6 +56,12 @@ def _auth_gate():
         st.session_state.clear()
         st.warning("Your session ended — guest sandboxes are deleted after 24 hours.")
 
+    # Nothing in the menu works before sign-in; showing it just invites dead clicks.
+    st.markdown(
+        "<style>[data-testid='stSidebar'],[data-testid='stSidebarCollapsedControl'],"
+        "[data-testid='stExpandSidebarButton']{display:none !important}</style>",
+        unsafe_allow_html=True,
+    )
     st.markdown(
         """
 <div style='text-align:center;padding:3rem 1rem 1.5rem'>
@@ -131,6 +139,52 @@ def _auth_gate():
                 else:
                     st.error(res["error"])
 
+    _features = [
+        (
+            "Scored against your resume",
+            "Every posting gets a fit score with the skills you match "
+            "and the ones you're missing, so you apply where you're competitive.",
+        ),
+        (
+            "Watch any company",
+            "List employers and CareerIQ reads their own career pages "
+            "(Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee) for openings that fit.",
+        ),
+        (
+            "Scam and ghost-job warnings",
+            "Flags upfront fees, messaging-app interviews and other "
+            "FTC red flags, plus stale listings that are unlikely to be hiring.",
+        ),
+        (
+            "A scanner that works while you don't",
+            "Searches your roles and cities on a schedule "
+            "and saves only the jobs that clear your bar: level, location, visa needs.",
+        ),
+        (
+            "Write and prepare faster",
+            "Tailored cover letters, LinkedIn copy and interview prep "
+            "built from your resume and the specific job.",
+        ),
+        (
+            "Private by design",
+            "Every account is fully separate. Export or delete your data any "
+            "time; guest sandboxes vanish after 24 hours.",
+        ),
+    ]
+    cards = "".join(
+        "<div style='background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:18px'>"
+        f"<div style='color:#e2e8f0;font-weight:700;font-size:14.5px;margin-bottom:6px'>{xe(t)}</div>"
+        f"<div style='color:#94a3b8;font-size:13px;line-height:1.55'>{xe(d)}</div></div>"
+        for t, d in _features
+    )
+    st.markdown(
+        "<div style='max-width:980px;margin:3rem auto 1rem'>"
+        "<div style='text-align:center;color:#64748b;font-size:11px;font-weight:700;"
+        "letter-spacing:.12em;margin-bottom:14px'>WHAT IT DOES</div>"
+        "<div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px'>"
+        f"{cards}</div></div>",
+        unsafe_allow_html=True,
+    )
     return False
 
 
@@ -163,7 +217,10 @@ _pg = st.navigation(
     ]
 )
 
-# ── Sidebar — always rendered regardless of auth state ───────────
+if not _auth_gate():
+    st.stop()
+
+# ── Sidebar profile card (signed-in only) ─────────────────────────
 with st.sidebar:
     _sb_profile = st.session_state.get("resume")
     if _sb_profile:
@@ -187,20 +244,15 @@ with st.sidebar:
             f"{_sb_verline}</div></div>",
             unsafe_allow_html=True,
         )
-    else:
-        st.caption("Upload your resume to get started.")
-
-if not _auth_gate():
-    st.stop()
 
 # ── Account controls on every page ────────────────────────────────
 with st.sidebar:
     _who = (
         "Guest" if st.session_state.get("is_guest") else st.session_state.get("auth_user_name", "")
     )
-    _acct_l, _acct_r = st.columns([3, 2])
-    _acct_l.caption(f"Signed in as **{_who}**")
-    if _acct_r.button("Sign out", key="sidebar_sign_out", use_container_width=True):
+    # caption renders Markdown: a name like "[x](https://...)" would become a live link
+    st.caption("Signed in as **" + re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", _who) + "**")
+    if st.button("Sign out", key="sidebar_sign_out", use_container_width=True):
         # Everything in session state is per-user; none of it may carry over to the next login.
         st.session_state.clear()
         st.rerun()

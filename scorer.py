@@ -410,16 +410,24 @@ _SCAM_PATTERNS = [
 ]
 
 
+_EXTRA_IGNORABLE = re.compile(
+    "[\u034f\u115f\u1160\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
+
+
+def _invisible(c: str) -> bool:
+    # Unicode "default ignorable" characters: format chars plus fillers and variation selectors.
+    return unicodedata.category(c) == "Cf" or bool(_EXTRA_IGNORABLE.match(c))
+
+
 def scam_flags(job: dict) -> list[str]:
     # Collapse newlines, non-breaking and zero-width spaces: the patterns span words with
     # ".{0,40}", which stops at a newline, so "pay\nthe starter kit fee" would slip past.
     raw = unicodedata.normalize("NFKC", f"{job.get('title', '')} {job.get('description', '')}")
     # Invisible format characters (zero-width, soft hyphen) can hide inside a word
     # ("Tele\u200bgram") or stand in for a space: check both readings.
-    joined = re.sub(r"\s+", " ", "".join(c for c in raw if unicodedata.category(c) != "Cf"))
-    spaced = re.sub(
-        r"\s+", " ", "".join(" " if unicodedata.category(c) == "Cf" else c for c in raw)
-    )
+    joined = re.sub(r"\s+", " ", "".join(c for c in raw if not _invisible(c)))
+    spaced = re.sub(r"\s+", " ", "".join(" " if _invisible(c) else c for c in raw))
     return list(
         dict.fromkeys(
             label for rx, label in _SCAM_PATTERNS if rx.search(joined) or rx.search(spaced)

@@ -273,6 +273,7 @@ html, body, [class*="css"] {
 }
 /* stSidebarHeader — rendered by st.logo(), sits ABOVE stSidebarNav — always visible */
 [data-testid="stSidebarHeader"] {
+    order:-2 !important;
     padding:16px 16px 10px !important;
     border-bottom:1px solid #1a2340 !important;
     flex-shrink:0 !important;

@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-_SONNET = os.getenv("CLAUDE_MODEL_SONNET", "claude-sonnet-4-6")
+_SONNET = os.getenv("CLAUDE_MODEL_SONNET", "claude-sonnet-5-5")
 
 _HEADERS = {
     "User-Agent": (
@@ -483,15 +483,13 @@ Return a JSON object with exactly these keys:
 Return ONLY valid JSON."""
 
     try:
-        with client.messages.stream(
-            model=_SONNET,
-            max_tokens=1200,
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": user}],
-        ) as s:
-            full = ""
-            for chunk in s.text_stream:
-                full += chunk
+        from claude_ai import _final_text, _messages_api
+
+        stream_fn, kw = _messages_api(client, _SONNET, 1200, system, user)
+        with stream_fn(**kw) as s:
+            full, err = _final_text(s.get_final_message())
+        if err:
+            raise RuntimeError(err)
         cleaned = re.sub(r"^```(?:json)?\s*", "", full.strip(), flags=re.MULTILINE)
         cleaned = re.sub(r"```\s*$", "", cleaned.strip(), flags=re.MULTILINE)
         m = re.search(r"\{.*\}", cleaned, re.DOTALL)

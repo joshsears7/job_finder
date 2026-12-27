@@ -29,7 +29,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `resume_editor.py` | Bullet scoring, buzzword detection, section analysis, metric differentiation |
 | `scorer.py` | Semantic job scoring — sentence-transformers + keyword fallback |
 | `tracker.py` | Application pipeline — thread-safe, dual-backend via db.py |
-| `claude_ai.py` | Claude API calls (Haiku 4.5 / Sonnet 4.6, not yet migrated), quota, streaming |
+| `claude_ai.py` | Claude API calls (Haiku 5.5 low effort, Sonnet 5.5 medium + server fallback), quota, streaming |
 | `resume_builder.py` | Full resume rebuild (Opus 5.5, structured outputs, server-side fallback) + DOCX/PDF renderers + fact check |
 | `writing_suite.py` | 23-tool writing suite — Claude-first, template fallback |
 | `ai_tools.py` | ATS scanner, skill gap analysis, interview question generation |
@@ -70,7 +70,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 173 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 178 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
@@ -138,3 +138,6 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
   global 150), on top of the per-call buckets. Any new top-model call should use it too.
 - Job descriptions: `_strip_html` decodes entities before stripping (Jobicy double-escapes);
   descriptions are capped at 8000 chars, not 2000 (requirements sections were cut).
+- All Claude requests go through `claude_ai._messages_api` (effort, thinking headroom, Sonnet
+  fallback) and `_final_text` (refusal/empty handling). Don't build request kwargs by hand.
+  Answer length is set in the prompt: max_tokens gets +4000 headroom for thinking.

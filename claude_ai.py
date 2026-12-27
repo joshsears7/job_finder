@@ -17,8 +17,48 @@ _last_error: str = ""
 _log = logging.getLogger(__name__)
 
 # Model constants — override via env vars to avoid touching code on model upgrades
-_HAIKU = os.getenv("CLAUDE_MODEL_HAIKU", "claude-haiku-4-5")
-_SONNET = os.getenv("CLAUDE_MODEL_SONNET", "claude-sonnet-4-6")
+_HAIKU = os.getenv("CLAUDE_MODEL_HAIKU", "claude-haiku-5-5")
+_SONNET = os.getenv("CLAUDE_MODEL_SONNET", "claude-sonnet-5-5")
+# 5.5-generation models think by default and thinking counts toward max_tokens, so the short caps
+# the tools were tuned with (150-1200) could be spent before any text. Effort is set low/medium
+# (these are short writing tasks) and the cap gets headroom; the prompts still set answer length.
+_EFFORT = {"claude-haiku-5": "low", "claude-sonnet-5": "medium"}
+_THINK_HEADROOM = 4000
+
+
+def _messages_api(client, model: str, max_tokens: int, system: str, user: str):
+    """(stream function, kwargs) for one request, shaped for the model's generation.
+
+    An env override naming a 4.x model keeps the old request shape (effort 400s on Haiku 4.5)."""
+    kw = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        "messages": [{"role": "user", "content": user}],
+    }
+    effort = next((e for prefix, e in _EFFORT.items() if model.startswith(prefix)), None)
+    if effort is None:
+        return client.messages.stream, kw
+    kw["max_tokens"] = max_tokens + _THINK_HEADROOM
+    kw["output_config"] = {"effort": effort}
+    if model.startswith("claude-sonnet-5-5"):
+        # Haiku 5.5 has no server-side fallback; Sonnet 5.5 does, via the "default" routing.
+        kw["betas"] = ["server-side-fallback-2026-07-01"]
+        kw["extra_body"] = {"fallbacks": "default"}
+        return client.beta.messages.stream, kw
+    return client.messages.stream, kw
+
+
+def _final_text(msg) -> tuple[str | None, str]:
+    """(text, error) from a final message: refusals and caps reached before any text are errors."""
+    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+    if msg.stop_reason == "refusal":
+        return None, "Claude declined this request. Try rewording it."
+    if not text:
+        if msg.stop_reason == "max_tokens":
+            return None, "The response ran out of room. Try again with shorter input."
+        return None, "Claude returned an empty response. Try again."
+    return text, ""
 
 
 def _sanitize(text: str, max_len: int = 4000) -> str:
@@ -180,15 +220,11 @@ def _call_claude(
     last_exc = None
     for attempt in range(retries + 1):
         try:
-            with client.messages.stream(
-                model=_model,
-                max_tokens=max_tokens,
-                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": user}],
-            ) as stream:
+            stream_fn, kw = _messages_api(client, _model, max_tokens, system, user)
+            with stream_fn(**kw) as stream:
                 msg = stream.get_final_message()
-                _last_error = ""
-                return next((b.text for b in msg.content if b.type == "text"), None)
+            text, _last_error = _final_text(msg)
+            return text
         except Exception as e:
             last_exc = e
             err_str = str(e).lower()
@@ -230,13 +266,14 @@ def _stream_claude(system: str, user: str, max_tokens: int = 2048, model: str = 
         yield f"⚠ {blocked}"
         return
     try:
-        with client.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": user}],
-        ) as stream:
+        stream_fn, kw = _messages_api(client, model, max_tokens, system, user)
+        with stream_fn(**kw) as stream:
             yield from stream.text_stream
+            msg = stream.get_final_message()
+        _text, err = _final_text(msg)
+        if err and msg.stop_reason != "end_turn":
+            _last_error = err
+            yield f"\n\n[Generation stopped: {err}]"
     except Exception as e:
         err_str = str(e)
         if "401" in err_str or "auth" in err_str.lower():

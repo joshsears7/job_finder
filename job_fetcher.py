@@ -583,6 +583,42 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             }
             for j in r.json()
         ]
+    if kind == "smartrecruiters":
+        r = requests.get(
+            f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
+            params={"limit": 100},
+            timeout=_BOARD_TIMEOUT,
+        )
+        r.raise_for_status()
+        return [
+            {
+                "id": f"sr_{slug}_{j['id']}",
+                "title": j.get("name", ""),
+                "location": (j.get("location") or {}).get("fullLocation", "")
+                + (" (Remote)" if (j.get("location") or {}).get("remote") else ""),
+                "url": f"https://jobs.smartrecruiters.com/{slug}/{j['id']}",
+                "description": "",  # list view has none; filled for matches (_sr_description)
+                "detail": j.get("ref", ""),
+                "date": (j.get("releasedDate") or "")[:10],
+                "board_name": (j.get("company") or {}).get("name", ""),
+            }
+            for j in r.json().get("content", [])
+        ]
+    if kind == "recruitee":
+        r = requests.get(f"https://{slug}.recruitee.com/api/offers", timeout=_BOARD_TIMEOUT)
+        r.raise_for_status()
+        return [
+            {
+                "id": f"rc_{slug}_{j['id']}",
+                "title": j.get("title", ""),
+                "location": (j.get("location") or "") + (" (Remote)" if j.get("remote") else ""),
+                "url": j.get("careers_url", ""),
+                "description": _strip_html(_html.unescape(j.get("description") or ""))[:2000],
+                "date": (j.get("published_at") or j.get("created_at") or "")[:10],
+                "board_name": j.get("company_name", ""),
+            }
+            for j in r.json().get("offers", [])
+        ]
     r = requests.get(
         f"https://api.ashbyhq.com/posting-api/job-board/{slug}", timeout=_BOARD_TIMEOUT
     )
@@ -603,7 +639,31 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
 _BOARD_URL = re.compile(
     r"(?:boards(?:-api)?\.greenhouse\.io/(?:v1/boards/)?|job-boards\.greenhouse\.io/)([A-Za-z0-9_-]+)"
     r"|jobs\.lever\.co/([A-Za-z0-9_-]+)|jobs\.ashbyhq\.com/([A-Za-z0-9_.-]+)"
+    r"|(?:jobs|careers)\.smartrecruiters\.com/([A-Za-z0-9_-]+)|([A-Za-z0-9-]+)\.recruitee\.com"
 )
+_BOARD_KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "recruitee")
+
+
+def _name_ok(company: str, board_name: str) -> bool:
+    # Same slug, different company (greenhouse "ramp" is not Ramp): check the board's own name.
+    if not board_name:
+        return True
+    first = (re.findall(r"[a-z0-9]+", company.lower()) or [""])[0]
+    return first in re.sub(r"[^a-z0-9]", "", board_name.lower())
+
+
+def _sr_description(detail_url: str) -> str:
+    if not detail_url.startswith("https://api.smartrecruiters.com/"):
+        return ""
+    try:
+        sec = requests.get(detail_url, timeout=_BOARD_TIMEOUT).json()["jobAd"]["sections"]
+        text = " ".join(
+            (sec.get(k) or {}).get("text", "") for k in ("jobDescription", "qualifications")
+        )
+        return _strip_html(_html.unescape(text))[:2000]
+    except Exception as e:
+        _warn("SmartRecruiters detail", str(e))
+        return ""
 
 
 def _greenhouse_name_ok(slug: str, company: str) -> bool:
@@ -625,17 +685,20 @@ def resolve_board(company: str) -> tuple[str, str] | None:
     """(ats, slug) for a company name or a pasted careers-page link, or None."""
     m = _BOARD_URL.search(company)
     if m:
-        kind = ("greenhouse", "lever", "ashby")[[i for i, g in enumerate(m.groups()) if g][0]]
+        kind = _BOARD_KINDS[[i for i, g in enumerate(m.groups()) if g][0]]
         return kind, next(g for g in m.groups() if g)
     key = company.strip().lower()
     if key in _BOARD_CACHE:
         return _BOARD_CACHE[key]
     found = None
     for slug in _board_slugs(company):
-        for kind in ("greenhouse", "lever", "ashby"):
+        for kind in _BOARD_KINDS:
             try:
-                if _board_jobs(kind, slug) and (
-                    kind != "greenhouse" or _greenhouse_name_ok(slug, company)
+                jobs = _board_jobs(kind, slug)
+                if jobs and (
+                    _greenhouse_name_ok(slug, company)
+                    if kind == "greenhouse"
+                    else _name_ok(company, jobs[0].get("board_name", ""))
                 ):
                     found = (kind, slug)
                     break
@@ -680,6 +743,8 @@ def fetch_company_jobs(
                 continue
             if wanted and not ("remote" in loc or any(c in loc for c in wanted)):
                 continue
+            if not j["description"] and j.get("detail") and len(out) < 10:
+                j["description"] = _sr_description(j["detail"])
             out.append(
                 {
                     **j,

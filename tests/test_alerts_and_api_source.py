@@ -116,3 +116,17 @@ def test_adzuna_country_routing(monkeypatch):
     jf.fetch_adzuna("analyst", "London", jf.country_for("London"))
     jf.fetch_adzuna("analyst", "Dublin", jf.country_for("Dublin"))
     assert calls == ["https://api.adzuna.com/v1/api/jobs/gb/search/1"]
+
+
+def test_pasted_career_links_resolve_without_network():
+    import job_fetcher as jf
+
+    cases = {
+        "https://jobs.smartrecruiters.com/BoschGroup/123-x": ("smartrecruiters", "BoschGroup"),
+        "https://bunq.recruitee.com/o/branch-manager": ("recruitee", "bunq"),
+        "https://jobs.ashbyhq.com/ramp": ("ashby", "ramp"),
+        "https://job-boards.greenhouse.io/stripe/jobs/1": ("greenhouse", "stripe"),
+    }
+    for url, want in cases.items():
+        assert jf.resolve_board(url) == want, url
+    assert not jf._name_ok("Visa", "Bosch Group") and jf._name_ok("Bosch", "Bosch Group")

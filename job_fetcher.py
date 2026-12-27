@@ -159,7 +159,17 @@ CITY_PRESETS = {
 
 
 def _strip_html(html):
-    text = re.sub(r"<[^>]+>", " ", html)
+    # Some feeds (Jobicy) escape their HTML once or twice, so "&amp;lt;span data-x=...&amp;gt;"
+    # arrives as text: decode until stable, then strip tags. Raw descriptions used to reach the
+    # scorer and the AI full of markup.
+    text = html or ""
+    for _ in range(3):
+        decoded = _html.unescape(text)
+        if decoded == text:
+            break
+        text = decoded
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = text.replace("\u00a0", " ")
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -400,7 +410,7 @@ def fetch_remotive(role, num_results=15):
                     "location": j.get("candidate_required_location") or "Remote",
                     "salary_min": sal_min,
                     "salary_max": sal_max,
-                    "description": desc[:2000],
+                    "description": desc[:8000],
                     "url": j.get("url", ""),
                     "source": "Remotive",
                     "date": (j.get("publication_date") or "")[:10],
@@ -453,7 +463,7 @@ def fetch_arbeitnow(role, num_results=15):
                     "location": loc,
                     "salary_min": None,
                     "salary_max": None,
-                    "description": desc[:2000],
+                    "description": desc[:8000],
                     "url": j.get("url", ""),
                     "source": "Arbeitnow",
                     "date": str(j.get("created_at") or "")[:10],
@@ -508,7 +518,7 @@ def fetch_jsearch(role: str, location: str = "", num_results: int = 15) -> list[
                     "location": ", ".join(loc_parts) or location or "Unknown",
                     "salary_min": sal_min,
                     "salary_max": sal_max,
-                    "description": (j.get("job_description") or "")[:2000],
+                    "description": (j.get("job_description") or "")[:8000],
                     "url": j.get("job_apply_link") or j.get("job_google_link") or "",
                     "source": "JSearch",
                     "date": (j.get("job_posted_at_datetime_utc") or "")[:10],
@@ -594,7 +604,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
                 "title": j.get("title", ""),
                 "location": (j.get("location") or {}).get("name", ""),
                 "url": j.get("absolute_url", ""),
-                "description": _strip_html(_html.unescape(j.get("content") or ""))[:2000],
+                "description": _strip_html(_html.unescape(j.get("content") or ""))[:8000],
                 "date": (j.get("updated_at") or "")[:10],
             }
             for j in r.json().get("jobs", [])
@@ -613,7 +623,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
                 "title": j.get("text", ""),
                 "location": (j.get("categories") or {}).get("location", ""),
                 "url": j.get("hostedUrl", ""),
-                "description": (j.get("descriptionPlain") or "")[:2000],
+                "description": (j.get("descriptionPlain") or "")[:8000],
                 "date": "",
             }
             for j in r.json()
@@ -653,7 +663,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
                 "title": j.get("title", ""),
                 "location": (j.get("location") or "") + (" (Remote)" if j.get("remote") else ""),
                 "url": j.get("careers_url", ""),
-                "description": _strip_html(_html.unescape(j.get("description") or ""))[:2000],
+                "description": _strip_html(_html.unescape(j.get("description") or ""))[:8000],
                 "date": (j.get("published_at") or j.get("created_at") or "")[:10],
                 "board_name": j.get("company_name", ""),
             }
@@ -671,7 +681,7 @@ def _board_jobs(kind: str, slug: str) -> list[dict]:
             "title": j.get("title", ""),
             "location": j.get("location", "") or ("Remote" if j.get("isRemote") else ""),
             "url": j.get("jobUrl", ""),
-            "description": (j.get("descriptionPlain") or "")[:2000],
+            "description": (j.get("descriptionPlain") or "")[:8000],
             "date": (j.get("publishedAt") or "")[:10],
         }
         for j in r.json().get("jobs", [])
@@ -704,7 +714,7 @@ def _sr_description(detail_url: str) -> str:
         text = " ".join(
             (sec.get(k) or {}).get("text", "") for k in ("jobDescription", "qualifications")
         )
-        return _strip_html(_html.unescape(text))[:2000]
+        return _strip_html(_html.unescape(text))[:8000]
     except Exception:
         logging.getLogger(__name__).warning("SmartRecruiters detail failed", exc_info=True)
         return ""

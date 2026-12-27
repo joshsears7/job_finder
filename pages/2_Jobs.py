@@ -957,6 +957,19 @@ if "jobs" in st.session_state and st.session_state.jobs:
                     f"show_sim_{j['id']}", False
                 )
 
+        if profile and j.get("description", "").strip():
+            with btn_row2[3]:
+                if st.button(
+                    "Tailor resume",
+                    key=f"tr_{j['id']}",
+                    use_container_width=True,
+                    help="Rebuild your resume for this posting",
+                ):
+                    st.session_state["rb_jd"] = j["description"]
+                    st.session_state["rb_role"] = j.get("title", "")
+                    st.session_state.pop("rb_result", None)
+                    st.switch_page("pages/1_Resume.py")
+
         if st.session_state.get(f"show_sim_{j['id']}"):
             try:
                 from vector_store import get_similar_jobs as _vs_sim

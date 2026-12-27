@@ -175,3 +175,20 @@ def test_pinned_fetch_real_https_with_cert_check():
 
     r = company_research._safe_get("https://example.com/")
     assert r is not None and r.status_code == 200 and "example" in r.text.lower()
+
+
+def test_guest_gets_two_heavy_rebuilds_but_keeps_normal_calls(tmp_analytics, monkeypatch):
+    import streamlit
+    import streamlit.runtime.scriptrunner as sr
+
+    import analytics
+    import claude_ai
+
+    monkeypatch.setattr(sr, "get_script_run_ctx", lambda: object())
+    monkeypatch.setattr(streamlit, "session_state", {"is_guest": True, "active_user_id": 42})
+    monkeypatch.setattr(analytics, "request_source", lambda: "local")
+    assert claude_ai._ai_quota_block(heavy=True) is None
+    assert claude_ai._ai_quota_block(heavy=True) is None
+    msg = claude_ai._ai_quota_block(heavy=True)
+    assert msg and "rebuild" in msg
+    assert claude_ai._ai_quota_block() is None

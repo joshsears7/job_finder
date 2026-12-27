@@ -72,9 +72,17 @@ _NEW_USER_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_NEW_USER", "15"))
 _GUEST_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_GUEST", "10"))
 _SOURCE_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_PER_SOURCE", "120"))
 _GLOBAL_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT_GLOBAL", "1500"))
+# Heavy calls (full resume rebuild on the top model) cost ~100x a short Haiku call, so they get
+# their own, much smaller allowance on top of the per-call buckets.
+_HEAVY_LIMITS = {
+    "guest": int(os.getenv("AI_HEAVY_DAILY_GUEST", "2")),
+    "new": int(os.getenv("AI_HEAVY_DAILY_NEW_USER", "3")),
+    "user": int(os.getenv("AI_HEAVY_DAILY_PER_USER", "10")),
+    "global": int(os.getenv("AI_HEAVY_DAILY_GLOBAL", "150")),
+}
 
 
-def _ai_quota_block() -> str | None:
+def _ai_quota_block(heavy: bool = False) -> str | None:
     """Return a user-facing reason if this Claude call must be refused, else None.
 
     The public deployment lets anyone (including no-sign-up demo visitors) trigger paid API
@@ -106,6 +114,16 @@ def _ai_quota_block() -> str | None:
         user_limit = _NEW_USER_DAILY_LIMIT if age is not None and age < 24 else _USER_DAILY_LIMIT
     source = analytics.request_source()
     buckets = [("global", _GLOBAL_DAILY_LIMIT), (f"u:{uid}", user_limit)]
+    if heavy:
+        tier = (
+            "guest"
+            if st.session_state.get("is_guest")
+            else ("new" if user_limit == _NEW_USER_DAILY_LIMIT else "user")
+        )
+        buckets += [
+            ("heavy:global", _HEAVY_LIMITS["global"]),
+            (f"heavy:u:{uid}", _HEAVY_LIMITS[tier]),
+        ]
     if source != "local":
         buckets.append((f"src:{source}", _SOURCE_DAILY_LIMIT))
     try:
@@ -115,6 +133,12 @@ def _ai_quota_block() -> str | None:
         return "AI features are temporarily unavailable."
     if blocked is None:
         return None
+    if blocked.startswith("heavy:"):
+        return "You've used today's resume rebuilds" + (
+            " for guests — save your work as a free account for more."
+            if st.session_state.get("is_guest")
+            else " — they reset at midnight."
+        )
     if blocked == "global":
         return "AI features have hit today's platform limit — please try again tomorrow."
     if blocked.startswith("src:"):

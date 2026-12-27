@@ -14,21 +14,175 @@ from resume_editor import full_analysis
 from resume_parser import parse_resume
 from scorer import get_model
 from utils import (
-    EXAMPLE_TIPS,
-    RESUME_EXAMPLES,
     _load_vault,
     _save_vault,
     alert,
-    chip,
     inject_css,
     progress_bar,
-    score_badge,
     score_color,
     score_ring,
     xe,
 )
 
 inject_css()
+
+
+def _render_rebuild():
+    import resume_builder as rb
+    from claude_ai import claude_available, get_last_error
+
+    uid = st.session_state.get("active_user_id", 1)
+    st.markdown(
+        "<div class='page-sub'>Rebuilds your whole resume: stronger bullets, a clear summary, "
+        "grouped skills and a clean layout recruiters and applicant tracking systems read easily. "
+        "Paste a job posting to tailor it. Nothing is invented: every fact comes from your resume, "
+        "and anything that would need new information becomes a question for you.</div>",
+        unsafe_allow_html=True,
+    )
+    if not claude_available():
+        st.warning("AI rebuilding isn't configured on this server.")
+        return
+    c1, c2 = st.columns([3, 1])
+    jd = c1.text_area(
+        "Job posting (optional)",
+        height=140,
+        placeholder="Paste a job description to tailor the resume to it, or leave blank.",
+        key="rb_jd",
+    )
+    role = c2.text_input("Target role (optional)", key="rb_role", placeholder="e.g. Data Analyst")
+    c2.caption("Takes about 30-60 seconds.")
+    if c2.button("Rebuild my resume", type="primary", use_container_width=True, key="rb_go"):
+        with st.spinner("Rebuilding your resume..."):
+            res = rb.rebuild_resume(profile["raw_text"], jd, role)
+        if res is None:
+            st.error(get_last_error() or "The rebuild failed. Try again.")
+        else:
+            st.session_state["rb_result"] = res
+            st.session_state["rb_source"] = profile["raw_text"]
+            st.session_state["rb_jd_used"] = jd
+
+    res = st.session_state.get("rb_result")
+    if not res:
+        return
+    r = res["resume"]
+    new_text = rb.to_text(r)
+    jd_used = st.session_state.get("rb_jd_used", "")
+
+    flagged = rb.unsupported_claims(st.session_state.get("rb_source", ""), res)
+    if flagged:
+        st.warning(
+            "Check before sending: the rebuild mentions "
+            + ", ".join(flagged[:6])
+            + ", which isn't in your original resume. Edit or remove it if it isn't accurate."
+        )
+
+    if jd_used.strip() and res.get("job_keywords"):
+        kws = res["job_keywords"]
+        had, _ = rb.keyword_coverage(st.session_state.get("rb_source", ""), kws)
+        now, still = rb.keyword_coverage(new_text, kws)
+        m1, m2 = st.columns(2)
+        m1.metric("Job's key terms in your resume: before", f"{len(had)} of {len(kws)}")
+        m2.metric("After", f"{len(now)} of {len(kws)}", f"{len(now) - len(had):+d}")
+        if still:
+            st.caption("Still missing (add only if true; then rebuild): " + ", ".join(still[:12]))
+
+    d1, d2, d3, d4 = st.columns(4)
+    fname = re.sub(r"[^A-Za-z0-9]+", "_", r["name"]).strip("_") or "resume"
+    d1.download_button(
+        "Download Word",
+        rb.to_docx(r),
+        f"{fname}_Resume.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        use_container_width=True,
+        type="primary",
+    )
+    d2.download_button(
+        "Download PDF",
+        rb.to_pdf(r),
+        f"{fname}_Resume.pdf",
+        "application/pdf",
+        use_container_width=True,
+    )
+    if d3.button(
+        "Use as my resume",
+        use_container_width=True,
+        key="rb_use",
+        help="Replaces your working resume; the old one is saved as a version first.",
+    ):
+        vault = _load_vault()
+        from datetime import datetime as _dt
+
+        stamp = _dt.now().strftime("%Y-%m-%d %H:%M")
+        vault[f"Before rebuild {stamp}"] = {
+            "text": profile["raw_text"],
+            "score": st.session_state.get("resume_score", 0),
+            "saved": stamp[:10],
+        }
+        _save_vault(vault)
+        new_profile = parse_resume(new_text)
+        new_analysis = full_analysis(new_text)
+        st.session_state.resume = new_profile
+        st.session_state.resume_analysis = new_analysis
+        st.session_state.resume_score = new_analysis["overall_score"]
+        import profile_store as _ps
+
+        _ps.set_resume_text(new_text, user_id=uid)
+        st.success(f"Done. Your previous resume is saved as 'Before rebuild {stamp}'.")
+        st.rerun()
+    if d4.button("Save as version", use_container_width=True, key="rb_save"):
+        vault = _load_vault()
+        from datetime import datetime as _dt
+
+        name = (role or "Rebuilt") + " " + _dt.now().strftime("%Y-%m-%d %H:%M")
+        vault[name] = {"text": new_text, "score": 0, "saved": name[-16:-6]}
+        _save_vault(vault)
+        st.success(f"Saved as '{name}' in Edit & Versions.")
+
+    left, right = st.columns([3, 2])
+    with left:
+        st.markdown("<div class='section-tag'>Your rebuilt resume</div>", unsafe_allow_html=True)
+        exp = "".join(
+            f"<div style='margin-top:10px'><b>{xe(j['title'])}</b> · {xe(j['company'])}"
+            f"<span style='float:right;color:#94a3b8'>{xe(j['dates'])}</span></div>"
+            + "".join(f"<div style='margin:3px 0 0 14px'>• {xe(b)}</div>" for b in j["bullets"])
+            for j in r["experience"]
+        )
+        skills = "".join(
+            f"<div><b>{xe(g['category'])}:</b> {xe(', '.join(g['items']))}</div>"
+            for g in r["skills"]
+        )
+        st.markdown(
+            "<div class='card' style='padding:20px 24px;line-height:1.55;font-size:13.5px'>"
+            f"<div style='font-size:20px;font-weight:800'>{xe(r['name'])}</div>"
+            f"<div style='color:#93c5fd'>{xe(r['headline'])}</div>"
+            f"<div style='color:#94a3b8;font-size:12px'>{xe(' | '.join(r['contact']))}</div>"
+            f"<div style='margin-top:12px'>{xe(r['summary'])}</div>{exp}"
+            f"<div style='margin-top:12px'>{skills}</div></div>",
+            unsafe_allow_html=True,
+        )
+        with st.expander("Copy as plain text"):
+            st.code(new_text, language=None)
+    with right:
+        st.markdown("<div class='section-tag'>What changed</div>", unsafe_allow_html=True)
+        for c in res["changes"]:
+            st.markdown(f"- {_md(c)}")
+        if res["questions"]:
+            st.markdown("<div class='section-tag'>Make it stronger</div>", unsafe_allow_html=True)
+            st.caption("Answer these in your resume (Edit & Versions), then rebuild again.")
+            for q in res["questions"]:
+                st.markdown(f"- {_md(q)}")
+        if res["role_priorities"]:
+            st.markdown(
+                "<div class='section-tag'>What this job cares about</div>", unsafe_allow_html=True
+            )
+            for q in res["role_priorities"]:
+                st.markdown(f"- {_md(q)}")
+
+
+def _md(text: str) -> str:
+    # model text shown as Markdown: escape so a stray [x](url) or * doesn't render
+    return re.sub(r"([\\`*_{}\[\]()#+!|<>~])", r"\\\1", text)
+
 
 profile = st.session_state.get("resume")
 if not profile:
@@ -103,9 +257,11 @@ if not profile:
 
 analysis = st.session_state.get("resume_analysis") or full_analysis(profile["raw_text"])
 
-tab_edit, tab_analyze, tab_bullets, tab_suggestions, tab_tailor, tab_examples = st.tabs(
-    ["Edit", "Section Analysis", "Bullet Coach", "Suggestions", "Tailor for Job", "Examples"]
+tab_rebuild, tab_analyze, tab_bullets, tab_edit = st.tabs(
+    ["Rebuild with AI", "Review", "Bullet Coach", "Edit & Versions"]
 )
+# Section analysis and suggestions were two tabs covering one question ("what's weak?")
+tab_suggestions = tab_analyze
 
 # ── Edit tab ──
 with tab_edit:
@@ -611,337 +767,5 @@ with tab_suggestions:
         )
 
 # ── Tailor for Job tab ──
-with tab_tailor:
-    st.markdown(
-        "<div class='page-sub'>Paste a job description — get side-by-side rewrites of your weakest bullets, targeted to <i>this specific role</i>.</div>",
-        unsafe_allow_html=True,
-    )
-    tailor_jd = st.text_area(
-        "Paste job description",
-        height=160,
-        placeholder="Paste the full job posting here…",
-        key="tailor_jd_input",
-    )
-
-    if st.button("Tailor My Resume", type="primary", key="tailor_btn") and tailor_jd.strip():
-        from sentence_transformers import util
-
-        from ai_tools import ats_scan as _ats
-        from claude_ai import decode_jd_claude, explain_skill_gaps_claude, tailor_resume_claude
-        from scorer import get_model
-
-        with st.spinner("Analyzing fit, decoding JD, and generating tailored rewrites…"):
-            ats_r = _ats(profile["raw_text"], tailor_jd)
-            jd_decoded = decode_jd_claude(profile["raw_text"], tailor_jd)
-            claude_rewrites = tailor_resume_claude(profile["raw_text"], tailor_jd)
-            gap_explanations = explain_skill_gaps_claude(
-                ats_r.get("missing_hard", ats_r.get("missing_keywords", []))[:5],
-                profile["raw_text"],
-                tailor_jd,
-            )
-            bullets_a = analysis.get("bullet_analyses", [])
-            model = get_model()
-            results = []
-            for kw in ats_r.get("missing_keywords", [])[:6]:
-                kw_emb = model.encode(kw, convert_to_tensor=True)
-                best_b, best_s = None, -1
-                for b in bullets_a:
-                    b_emb = model.encode(b["text"], convert_to_tensor=True)
-                    s = util.cos_sim(kw_emb, b_emb).item()
-                    if s > best_s:
-                        best_s, best_b = s, b
-                if best_b:
-                    results.append({"kw": kw, "original": best_b["text"], "score": best_b["score"]})
-
-        st.session_state.tailor_results = (ats_r, results, tailor_jd)
-        st.session_state.tailor_decoded = jd_decoded
-        st.session_state.tailor_claude_rewrites = claude_rewrites
-        st.session_state.tailor_gap_explanations = gap_explanations
-
-    if st.session_state.get("tailor_results"):
-        ats_r, results, _ = st.session_state.tailor_results
-        vc_color = {"strong": "#059669", "medium": "#d97706", "weak": "#dc2626"}[
-            ats_r["verdict"][0]
-        ]
-
-        c1, c2, c3 = st.columns(3)
-        c1.markdown(
-            f"<div style='text-align:center'>{score_badge(ats_r['score'], 56)}<div style='font-size:11px;color:#94a3b8;margin-top:4px'>ATS Score</div></div>",
-            unsafe_allow_html=True,
-        )
-        c2.metric("Keyword Match", f"{ats_r['keyword_score']}%")
-        c3.metric("Semantic Match", f"{ats_r['semantic_score']}%")
-        st.markdown(
-            alert(
-                ats_r["verdict"][1],
-                "green"
-                if ats_r["verdict"][0] == "strong"
-                else "amber"
-                if ats_r["verdict"][0] == "medium"
-                else "red",
-            ),
-            unsafe_allow_html=True,
-        )
-
-        if ats_r.get("found_keywords"):
-            st.markdown(
-                "<span style='font-size:12px;font-weight:600;color:#059669'>Keywords you already have: </span>"
-                + " ".join(chip(k, "green") for k in ats_r["found_keywords"][:10]),
-                unsafe_allow_html=True,
-            )
-        missing_hard = ats_r.get("missing_hard") or ats_r.get("missing_keywords", [])
-        missing_soft = ats_r.get("missing_soft", [])
-        if missing_hard:
-            st.markdown(
-                "<span style='font-size:12px;font-weight:600;color:#dc2626'>Hard skills to add: </span>"
-                + " ".join(chip(k, "red") for k in missing_hard[:8]),
-                unsafe_allow_html=True,
-            )
-        if missing_soft:
-            st.markdown(
-                "<span style='font-size:12px;font-weight:600;color:#d97706'>Soft skills to highlight: </span>"
-                + " ".join(chip(k, "amber") for k in missing_soft[:6]),
-                unsafe_allow_html=True,
-            )
-
-        gap_exps = st.session_state.get("tailor_gap_explanations")
-        if gap_exps:
-            with st.expander("💡 Why these gaps matter — and how to fix them", expanded=True):
-                for g in gap_exps:
-                    st.markdown(
-                        f"<div style='border:1px solid #78350f;border-left:4px solid #f59e0b;"
-                        f"border-radius:8px;padding:10px 14px;margin-bottom:8px;background:#140c00'>"
-                        f"<div style='font-weight:700;font-size:13px;color:#fde68a;margin-bottom:4px'>{xe(g.get('skill', ''))}</div>"
-                        f"<div style='font-size:12.5px;color:#64748b;margin-bottom:3px'><b style='color:#94a3b8'>Why it matters:</b> {xe(g.get('why', ''))}</div>"
-                        f"<div style='font-size:12.5px;color:#6ee7b7'><b style='color:#94a3b8'>How to fix:</b> {xe(g.get('how', ''))}</div>"
-                        f"</div>",
-                        unsafe_allow_html=True,
-                    )
-
-        decoded = st.session_state.get("tailor_decoded")
-        if decoded:
-            st.markdown("---")
-            st.markdown(
-                "<div class='section-tag'>JD Decoder — What This Role Really Wants</div>",
-                unsafe_allow_html=True,
-            )
-            dc1, dc2 = st.columns(2)
-            with dc1:
-                if decoded.get("what_they_want"):
-                    st.markdown(
-                        "<div style='font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:6px'>What they actually need</div>",
-                        unsafe_allow_html=True,
-                    )
-                    for item in decoded["what_they_want"]:
-                        st.markdown(
-                            f"<div class='card-slate' style='margin-bottom:6px;font-size:13px'>🎯 {xe(item)}</div>",
-                            unsafe_allow_html=True,
-                        )
-                if decoded.get("gaps"):
-                    st.markdown(
-                        "<div style='font-size:12.5px;font-weight:700;color:#dc2626;margin:12px 0 6px'>Honest gaps — with fixes</div>",
-                        unsafe_allow_html=True,
-                    )
-                    for item in decoded["gaps"]:
-                        st.markdown(
-                            f"<div class='card-red' style='margin-bottom:6px;font-size:13px'>⚠ {xe(item)}</div>",
-                            unsafe_allow_html=True,
-                        )
-            with dc2:
-                if decoded.get("stand_out"):
-                    st.markdown(
-                        "<div style='font-size:12.5px;font-weight:700;color:#059669;margin-bottom:6px'>How you stand out</div>",
-                        unsafe_allow_html=True,
-                    )
-                    for item in decoded["stand_out"]:
-                        st.markdown(
-                            f"<div class='card-green' style='margin-bottom:6px;font-size:13px'>✓ {xe(item)}</div>",
-                            unsafe_allow_html=True,
-                        )
-                if decoded.get("questions"):
-                    st.markdown(
-                        "<div style='font-size:12.5px;font-weight:700;color:#2563eb;margin:12px 0 6px'>Smart questions to ask them</div>",
-                        unsafe_allow_html=True,
-                    )
-                    for item in decoded["questions"]:
-                        st.markdown(
-                            f"<div class='card-blue' style='margin-bottom:6px;font-size:13px'>💬 {xe(item)}</div>",
-                            unsafe_allow_html=True,
-                        )
-
-        if ats_r.get("cliches"):
-            st.markdown(
-                "<div style='margin-top:8px'>"
-                "<span style='font-size:12px;font-weight:600;color:#7c3aed'>Buzzwords to replace: </span>"
-                + " ".join(
-                    f"<span style='display:inline-block;background:#ede9fe;color:#5b21b6;"
-                    f"border-radius:4px;padding:1px 8px;font-size:11.5px;font-weight:600;margin:2px'>"
-                    f"🚫 {c}</span>"
-                    for c in ats_r["cliches"][:6]
-                )
-                + "<span style='font-size:11px;color:#94a3b8;margin-left:6px'>"
-                "— replace with specific achievements or quantified examples</span>"
-                "</div>",
-                unsafe_allow_html=True,
-            )
-
-        claude_rewrites = st.session_state.get("tailor_claude_rewrites")
-        if claude_rewrites:
-            st.markdown("---")
-            st.markdown(
-                "<div class='section-tag'>AI-Tailored Resume Rewrites</div>", unsafe_allow_html=True
-            )
-            st.caption(
-                "Your existing bullets rewritten by Claude to match this specific job description. Copy and replace in your resume."
-            )
-            for r in claude_rewrites:
-                st.markdown(
-                    f"<div class='card' style='margin-bottom:12px'>"
-                    f"<div style='display:flex;align-items:center;gap:8px;margin-bottom:8px'>"
-                    f"{chip(r.get('keyword', ''), 'purple')}"
-                    f"<span style='font-size:11px;color:#94a3b8'>keyword targeted</span></div>"
-                    f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:12px'>"
-                    f"<div style='background:#150404;border-radius:8px;padding:12px'>"
-                    f"<div style='font-size:10px;font-weight:700;color:#ef4444;margin-bottom:4px'>BEFORE</div>"
-                    f"<div style='font-size:13px;color:#cbd5e1'>{r.get('original', '')}</div></div>"
-                    f"<div style='background:#031409;border-radius:8px;padding:12px'>"
-                    f"<div style='font-size:10px;font-weight:700;color:#10b981;margin-bottom:4px'>AFTER — Claude Rewrite</div>"
-                    f"<div style='font-size:13px;color:#cbd5e1'>{r.get('rewritten', '')}</div></div>"
-                    f"</div></div>",
-                    unsafe_allow_html=True,
-                )
-        elif results:
-            st.markdown("---")
-            st.markdown(
-                "<div class='section-tag'>Before → After: Targeted Rewrites</div>",
-                unsafe_allow_html=True,
-            )
-            st.caption(
-                "These are your existing bullets rewritten to include each missing keyword. Copy and replace in your resume."
-            )
-            for r in results:
-                kw_lower = r["kw"].lower()
-                orig = r["original"]
-                TOOLS = {
-                    "python",
-                    "sql",
-                    "excel",
-                    "tableau",
-                    "powerbi",
-                    "r",
-                    "java",
-                    "salesforce",
-                    "quickbooks",
-                    "sap",
-                    "figma",
-                    "sketch",
-                    "jira",
-                    "confluence",
-                    "git",
-                    "aws",
-                    "azure",
-                }
-                METHODS = {"agile", "scrum", "kanban", "lean", "six sigma", "waterfall", "pmp"}
-                if kw_lower in TOOLS:
-                    rewrite = f"{orig.rstrip('.')} using {r['kw'].title()}."
-                elif kw_lower in METHODS:
-                    rewrite = f"{orig.rstrip('.')} following {r['kw'].title()} methodology."
-                elif len(kw_lower.split()) == 1:
-                    rewrite = f"{orig.rstrip('.')} — leveraging {r['kw']} to drive impact. Add: [specific metric]"
-                else:
-                    rewrite = f"{orig.rstrip('.')} with emphasis on {r['kw']}. Add: [specific outcome or metric]"
-                st.markdown(
-                    f"<div class='card' style='margin-bottom:12px'>"
-                    f"<div style='display:flex;align-items:center;gap:8px;margin-bottom:8px'>"
-                    f"{chip(r['kw'], 'red')}"
-                    f"<span style='font-size:11px;color:#94a3b8'>missing keyword → add to this bullet</span></div>"
-                    f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:12px'>"
-                    f"<div style='background:#150404;border-radius:8px;padding:12px'>"
-                    f"<div style='font-size:10px;font-weight:700;color:#ef4444;margin-bottom:4px'>BEFORE</div>"
-                    f"<div style='font-size:13px;color:#cbd5e1'>{orig}</div></div>"
-                    f"<div style='background:#031409;border-radius:8px;padding:12px'>"
-                    f"<div style='font-size:10px;font-weight:700;color:#10b981;margin-bottom:4px'>AFTER</div>"
-                    f"<div style='font-size:13px;color:#cbd5e1'>{rewrite}</div></div>"
-                    f"</div></div>",
-                    unsafe_allow_html=True,
-                )
-        else:
-            st.markdown(
-                alert(
-                    "No weak bullets found that need targeted rewrites — your resume already covers the key terms well.",
-                    "green",
-                ),
-                unsafe_allow_html=True,
-            )
-
-# ── Examples tab ──
-with tab_examples:
-    st.markdown(
-        "<div class='page-sub'>Browse real resume examples by role — see what strong summaries and bullets look like, then adapt them for your own experience.</div>",
-        unsafe_allow_html=True,
-    )
-    st.markdown("---")
-
-    role_filter = st.selectbox(
-        "Browse examples for:", list(RESUME_EXAMPLES.keys()), key="ex_role_filter"
-    )
-    ex = RESUME_EXAMPLES[role_filter]
-
-    col_ex, col_tips = st.columns([2, 1])
-
-    with col_ex:
-        st.markdown("<div class='section-tag'>Summary / About</div>", unsafe_allow_html=True)
-        st.markdown(
-            f"<div class='card' style='background:#f8fafc;border-left:4px solid #2563eb;padding:16px 18px;font-size:14px;line-height:1.65;color:#1e293b'>{ex['summary']}</div>",
-            unsafe_allow_html=True,
-        )
-        st.caption("Copy, adapt to your experience, swap in your actual numbers")
-        st.markdown("<br>", unsafe_allow_html=True)
-        st.markdown(
-            "<div class='section-tag'>Strong Experience Bullets</div>", unsafe_allow_html=True
-        )
-        for b in ex["bullets"]:
-            highlighted = re.sub(
-                r"(\d+[\w%$KM]*|\$[\d,.]+)", r"<strong style='color:#2563eb'>\1</strong>", b
-            )
-            st.markdown(
-                f"<div class='card' style='padding:10px 14px;margin-bottom:6px;font-size:13.5px;color:#1e293b;line-height:1.55'>"
-                f"<span style='color:#2563eb;font-weight:700;margin-right:6px'>•</span>{highlighted}</div>",
-                unsafe_allow_html=True,
-            )
-        st.caption("Every bullet: strong verb + specific action + quantified result")
-
-    with col_tips:
-        st.markdown("<div class='section-tag'>Writing Tips</div>", unsafe_allow_html=True)
-        st.markdown(
-            "<div style='font-size:12.5px;font-weight:700;color:#64748b;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em'>Summary</div>",
-            unsafe_allow_html=True,
-        )
-        for tip in EXAMPLE_TIPS["summary"]:
-            st.markdown(
-                f"<div style='font-size:13px;color:#374151;margin-bottom:8px;padding:8px 10px;background:#f0f9ff;border-radius:6px;line-height:1.5'>✓ {tip}</div>",
-                unsafe_allow_html=True,
-            )
-        st.markdown(
-            "<div style='font-size:12.5px;font-weight:700;color:#64748b;margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em'>Bullets</div>",
-            unsafe_allow_html=True,
-        )
-        for tip in EXAMPLE_TIPS["bullets"]:
-            st.markdown(
-                f"<div style='font-size:13px;color:#374151;margin-bottom:8px;padding:8px 10px;background:#f0fdf4;border-radius:6px;line-height:1.5'>✓ {tip}</div>",
-                unsafe_allow_html=True,
-            )
-        st.markdown(
-            "<div style='font-size:12.5px;font-weight:700;color:#64748b;margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em'>ATS Optimization</div>",
-            unsafe_allow_html=True,
-        )
-        for tip in EXAMPLE_TIPS["ats"]:
-            st.markdown(
-                f"<div style='font-size:13px;color:#374151;margin-bottom:8px;padding:8px 10px;background:#fff7ed;border-radius:6px;line-height:1.5'>⚡ {tip}</div>",
-                unsafe_allow_html=True,
-            )
-        st.markdown("---")
-        st.markdown(
-            "<div style='font-size:12px;color:#94a3b8;line-height:1.6'>These examples are based on patterns from strong resumes across industries. Adapt the structure and swap in your real numbers — never copy verbatim.</div>",
-            unsafe_allow_html=True,
-        )
+with tab_rebuild:
+    _render_rebuild()

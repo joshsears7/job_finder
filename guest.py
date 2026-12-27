@@ -100,7 +100,8 @@ def _erase_all(user_id: int) -> bool:
 
         conn = analytics._conn()
         try:
-            conn.execute(f"DELETE FROM ai_quota WHERE bucket={db.P}", (f"u:{user_id}",))
+            for bucket in (f"u:{user_id}", f"heavy:u:{user_id}"):
+                conn.execute(f"DELETE FROM ai_quota WHERE bucket={db.P}", (bucket,))
             conn.commit()
         finally:
             conn.close()

@@ -72,7 +72,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
 
 ### Tests (tests/)
-- 187 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 195 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)

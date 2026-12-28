@@ -68,14 +68,31 @@ _SENIOR_TITLE = re.compile(
     re.I,
 )
 _DACH_TITLE = re.compile(
-    r"\((m|w|f|d)/(m|w|f|d)(/(m|w|f|d))?\)|all genders|german[- ]speaking|\bdach\b", re.I
+    r"\b(m|w|f|d)/(m|w|f|d)(/(m|w|f|d))?\b|\(gn\)|all genders|german[- ]speaking|\bdach\b|"
+    r"werkstudent|praktikum|praktikant|working student|ausbildung",
+    re.I,
 )
 _COUNTRY_SIGNALS = {
     "us": ["united states", "usa", ", us", "u.s."],
     "uk": ["united kingdom", "london", "manchester", "edinburgh", " uk", "uk "],
     "ireland": ["ireland", "dublin"],
     "netherlands": ["netherlands", "amsterdam", "rotterdam"],
-    "germany": ["germany", "deutschland", "berlin", "munich", "hamburg", "frankfurt"],
+    "germany": [
+        "germany",
+        "deutschland",
+        "berlin",
+        "munich",
+        "münchen",
+        "hamburg",
+        "frankfurt",
+        "düsseldorf",
+        "cologne",
+        "köln",
+        "stuttgart",
+        "eschborn",
+        "augsburg",
+        "nürnberg",
+    ],
     "france": ["france", "paris"],
     "canada": ["canada", "toronto", "vancouver"],
     "spain": ["spain", "barcelona", "madrid"],

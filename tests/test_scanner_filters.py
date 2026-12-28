@@ -1,6 +1,18 @@
+import os
+
 import pytest
 
-import background_scanner as b
+
+@pytest.fixture
+def b():
+    # Importing the scanner sets HF_HUB_OFFLINE and other env defaults; at collection time that
+    # leaked into every later test and broke model downloads on CI (no local model cache there).
+    saved = dict(os.environ)
+    import background_scanner
+
+    yield background_scanner
+    os.environ.clear()
+    os.environ.update(saved)
 
 
 @pytest.mark.parametrize(
@@ -13,7 +25,7 @@ import background_scanner as b
         "People Operations Working Student",
     ],
 )
-def test_german_market_titles_are_caught(title):
+def test_german_market_titles_are_caught(b, title):
     assert b._DACH_TITLE.search(title)
 
 
@@ -21,5 +33,5 @@ def test_german_market_titles_are_caught(title):
     "title",
     ["Marketing Analyst", "Sales Development Representative (SDR)", "B2B Marketing Associate"],
 )
-def test_ordinary_titles_pass(title):
+def test_ordinary_titles_pass(b, title):
     assert not b._DACH_TITLE.search(title)

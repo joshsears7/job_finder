@@ -38,7 +38,7 @@ all_jobs = search_jobs + [
         "company": a["company"],
         "location": a["location"],
         "url": a.get("url", ""),
-        "description": "",
+        "description": a.get("description") or "",
         "source": a["source"],
     }
     for a in all_saved
@@ -295,6 +295,7 @@ with col_output:
                 with st.spinner("Writing…"):
                     title, body = generate(selected, profile, job, extra_ctx)
                 st.session_state.ws_output = (selected, title, body)
+                st.session_state.pop(f"edit_{selected}", None)
         with col_clear:
             if st.button("Clear", use_container_width=True):
                 st.session_state.pop("ws_output", None)

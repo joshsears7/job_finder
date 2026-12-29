@@ -72,9 +72,16 @@ _DACH_TITLE = re.compile(
     r"werkstudent|praktikum|praktikant|working student|ausbildung",
     re.I,
 )
+
+
+def _has_place(loc: str, names) -> bool:
+    # Whole words only: substring matching rejected "Indianapolis" (india) and "Milwaukee" (uk).
+    return any(re.search(r"(?<![a-z])" + re.escape(n) + r"(?![a-z])", loc) for n in names)
+
+
 _COUNTRY_SIGNALS = {
-    "us": ["united states", "usa", ", us", "u.s."],
-    "uk": ["united kingdom", "london", "manchester", "edinburgh", " uk", "uk "],
+    "us": ["united states", "usa", "us", "u.s."],
+    "uk": ["united kingdom", "london", "manchester", "edinburgh", "uk"],
     "ireland": ["ireland", "dublin"],
     "netherlands": ["netherlands", "amsterdam", "rotterdam"],
     "germany": [
@@ -554,8 +561,9 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
     def _location_ok(job: dict) -> bool:
         """Return False if this job is clearly in the wrong geography."""
         loc = (job.get("location") or "").lower()
-        padded = f" {loc} "
-        if any(sig in padded for sig in excluded_signals):
+        # US place names that contain a foreign one ("New Mexico" holds "mexico").
+        loc = loc.replace("new mexico", "nm")
+        if _has_place(loc, excluded_signals):
             return False
         # Always allow remote if user is open to it
         if open_to_remote and any(w in loc for w in ["remote", "worldwide", "anywhere"]):
@@ -596,7 +604,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
                 "europe",
                 "emea",
             ]
-            if any(sig in loc for sig in non_us_signals):
+            if _has_place(loc, non_us_signals):
                 return False
         # If target cities specified, require at least one to appear in location
         if target_cities_lower and not open_to_remote:
@@ -740,7 +748,7 @@ def run_scan(user_id: int = 1, desktop_notify: bool = True) -> dict:
                 f"{len(best)} high-fit jobs found",
                 subtitle=", ".join(j["company"] for j in best[:3]),
             )
-    elif desktop_notify and jobs_saved > 0:
+    elif desktop_notify and notify_fresh and jobs_saved > 0:
         send_notification(
             "CareerIQ",
             f"{jobs_saved} new job(s) saved to your queue",

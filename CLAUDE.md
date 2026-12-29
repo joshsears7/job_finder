@@ -33,7 +33,7 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `resume_builder.py` | Full resume rebuild (Opus 5.5, structured outputs, server-side fallback) + DOCX/PDF renderers + fact check |
 | `writing_suite.py` | Write page prompts (application questions, outreach emails, bio) — Claude-first, template fallback |
 | `ai_tools.py` | Keyword ATS scan, skill gap analysis, template fallbacks |
-| `job_fetcher.py` | Multi-source job search — Adzuna, Jobicy, Muse, Remotive, Arbeitnow |
+| `job_fetcher.py` | Multi-source job search — Jobicy, Remotive, Arbeitnow, company careers feeds; Adzuna/JSearch with keys (The Muse removed 2026-12-28: Cloudflare 403) |
 | `job_market.py` | FRED macro data, BLS projections, RSS news feeds |
 | `market_intel.py` | HackerNews hiring signals, GitHub trending, Jobicy skill counts |
 | `linkedin_editor.py` | LinkedIn headline/about/DM generation, profile scoring |
@@ -54,6 +54,8 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `utils.py` | CSS injection, shared HTML helpers, xe() XSS escaping |
 | `interview_prep.py` | Interview prep pack + answer feedback (Sonnet 5.5, structured outputs) |
 | `rebuild_ui.py` | The rebuild panel, shared by Resume (free-form) and Apply (per job) |
+| `registry.py` | System map: every module (page/component/library/tool/dormant), per-user stores, hub kinds |
+| `career_hub.py` | Shared per-user memory: tools post what they learned about a job/company, others read it |
 
 ### Pages (pages/)
 | File | Page |
@@ -69,14 +71,31 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
 | `9_Apply.py` | Apply — one job: tailored resume (rebuild_ui) + cover letter + track applied + thank-you |
 | `10_Stats.py` | Platform Stats — usage events, AI output quality; admin only |
 | `11_Company.py` | Company Research — one-employer brief (job cards prefill it) |
-| `12_AutoApply.py` | Auto Apply — Playwright Easy Apply agent (desktop only) |
+| `12_AutoApply.py` | Auto Apply — DORMANT (out of the nav since 2026-12-28; see registry.DORMANT) |
 
 ### Tests (tests/)
-- 195 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
+- 209 passing tests (non-slow suite), on SQLite and on Postgres (CI runs both on every push)
 - Run: `pytest tests/ -m "not slow" -q`
 - Postgres locally: `DATABASE_URL=postgresql://... pytest tests/ -m "not slow and not network"`
   (each test gets a fresh schema; tests must close every connection they open)
 - Browser walk-through of the account lifecycle (slow, isolated copy): `pytest tests/test_e2e_accounts.py`
+
+## The framework (2026-12-28) — separate tools, one connected system
+Same pattern as stockbot's nervous system; CareerIQ is one project under ~/stockbot/tools/auditor.py.
+- **`registry.py`** maps every .py: PAGES, COMPONENTS (trigger: launchd/gha/manual + outputs with
+  max age), LIBRARIES (by stage), TOOLS, DORMANT; plus STORES (every per-user table) and HUB_KINDS.
+  **Adding a module = listing it in registry.py first.** `tests/test_framework.py` (every push) fails
+  on an unregistered or missing file, a live import of a DORMANT module, a dormant page in the nav, a
+  user_id table not in STORES / guest._STORES, and a hub kind whose listed posters/readers don't
+  post/read it. `health_checks.py` (daily, Telegram on HIGH) repeats the file/dormant checks locally,
+  checks every launchd component is loaded, scanner freshness/duration/yield, push drift, CI, live site.
+- **`career_hub.py`** (`career_facts` table, through db.py, purged with the account): a tool that learns
+  something about a job or employer posts it (`post(kind, key, data, *, user_id)`), others read it
+  (`get` / `for_job`). Keys: `job_key(job)` (company+title, so a search result, saved job and prefill
+  meet) and `company_key(name)`. Today: Company Research posts `company_brief` → Interview prep pack and
+  the cover letter use it; Find Jobs posts `fit_assessment` → shown on Apply; Interview posts
+  `prep_pack` and Apply posts `cover_letter` so both survive sign-out. The cover letter also gets the
+  user's STAR stories. New cross-tool data goes on the hub with a HUB_KINDS entry, not a session key.
 
 ## Key files
 - `.env` — API keys (ANTHROPIC_API_KEY, FRED_KEY, GITHUB_TOKEN, etc.)
@@ -161,3 +180,15 @@ Note: `~/job_finder` is a symlink → `~/Projects/job_finder` (canonical live lo
   widgets' session keys (keyed widgets ignore `value=` after the first run).
 - Company hiring data comes from the company's own careers feed (`job_fetcher.resolve_board`);
   Jobicy's company filter is ignored by their API. No Crunchbase/Glassdoor scraping (blocked).
+- Keyed widgets keep their own state: when new model output replaces a draft, `st.session_state.pop()`
+  the text_area's key (deleting is allowed after render; assigning raises) so the new text shows.
+- Prefills from job cards are pinned (`apply_pinned_job`, `iq_pinned_job`), not only popped: the next
+  button click reruns the page and the job must still be in the picker.
+- Location and skill matching are whole-word (`background_scanner._has_place`, `scorer._skill_in_text`):
+  substrings rejected "Indianapolis" as India and counted "excellent" as Excel.
+- Job alerts mark a job seen only after delivery (a failed send retries), and re-read the config
+  before saving it.
+- The scanner and job alerts run only on the owner's Mac against the local DB: website (Postgres)
+  accounts get neither yet. Profile says so on the site. A hosted scheduler is the fix.
+- Resume edits and loaded versions are saved with `profile_store.set_resume_text` (the scanner, alerts
+  and next login read the stored resume, not session state).

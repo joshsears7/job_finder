@@ -341,10 +341,10 @@ def _generate_with_claude(
         from claude_ai import _sanitize
 
         name = profile.get("name") or "the candidate"
-        resume = _sanitize(profile.get("raw_text") or "", 3000)
+        resume = _sanitize(profile.get("raw_text") or "", 12000)
         company = (job.get("company") or "") if job else ""
         role = (job.get("title") or "") if job else ""
-        jd = _sanitize(job.get("description") or "", 1200) if job else ""
+        jd = _sanitize(job.get("description") or "", 8000) if job else ""
 
         job_ctx = ""
         if role or company:
@@ -404,6 +404,7 @@ Write {label} now:"""
 
         return _call_claude(system, user, max_tokens=900)
     except Exception:
+        logging.getLogger(__name__).warning("writing_suite: Claude call failed", exc_info=True)
         return None
 
 
@@ -433,14 +434,11 @@ def generate(prompt_type, profile, job=None, extra_context=""):
     else:
         title, body = _custom(profile, job, extra_context)
 
-    # Warn when template contains unfilled [bracket placeholders] so users
-    # don't accidentally copy-paste scaffolding text into a real application.
-    if re.search(r"\[.{3,80}\]", body):
-        body = (
-            "**[Template mode — Claude API not available]**\n"
-            "**Customize the [bracketed] sections below with your real story before sending.**\n\n"
-            "---\n\n" + body
-        )
+    # Always flagged: a silent template looked like an AI answer that ignored the user's details.
+    body = (
+        "[Template: the AI writer is unavailable right now (daily limit reached or a service "
+        "error). Replace every [bracketed] part with your own details before sending.]\n\n" + body
+    )
     return title, body
 
 

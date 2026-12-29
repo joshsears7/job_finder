@@ -35,3 +35,18 @@ def test_german_market_titles_are_caught(b, title):
 )
 def test_ordinary_titles_pass(b, title):
     assert not b._DACH_TITLE.search(title)
+
+
+@pytest.mark.parametrize(
+    "loc,names,hit",
+    [
+        ("indianapolis, in", ["india"], False),
+        ("milwaukee, wi", ["uk"], False),
+        ("bangalore, india", ["india"], True),
+        ("london, uk", ["uk"], True),
+        ("remote - us", ["us"], True),
+        ("austin, tx", ["us"], False),
+    ],
+)
+def test_places_match_whole_words(b, loc, names, hit):
+    assert b._has_place(loc, names) is hit

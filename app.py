@@ -195,10 +195,9 @@ def _dashboard():
 # Logo (stSidebarHeader — above nav) and navigation must be set up BEFORE any
 # st.stop() call, otherwise Streamlit falls back to filename-based auto-discovery.
 st.logo("static/logo.svg")
-from utils import IS_CLOUD as _IS_CLOUD
-
-# Auto Apply drives a local Chrome window, which a cloud server doesn't have.
-_auto_apply = [] if _IS_CLOUD else [st.Page("pages/12_AutoApply.py", title="Auto Apply")]
+# Auto Apply is off: its Apply/Skip buttons return before a click can register, so every run
+# skipped every job while writing a paid cover letter for each (up to 80). Needs a two-phase rebuild.
+_auto_apply = []
 # Macro data and platform usage/quality stats are for the site owner, not job seekers. The pages
 # check is_admin themselves too, since a page URL works without the nav entry.
 _admin_pages = (
@@ -1125,7 +1124,7 @@ def _dashboard_impl():
         st.markdown(
             "<div style='text-align:center;color:#334155;font-size:11.5px;margin-top:10px'>"
             "🤖 AI features send resume data to Anthropic's API &nbsp;·&nbsp; "
-            "📡 Live jobs from Adzuna, Jobicy, Remotive, The Muse &nbsp;·&nbsp; "
+            "📡 Live jobs from Jobicy, Remotive, Arbeitnow, company careers pages &nbsp;·&nbsp; "
             "⚡ Prompt caching enabled for 90%+ cost reduction"
             "</div>",
             unsafe_allow_html=True,

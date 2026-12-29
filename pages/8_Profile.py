@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import profile_store as ps
-from utils import inject_css, xe
+from utils import IS_CLOUD, inject_css, xe
 
 inject_css()
 
@@ -209,6 +209,12 @@ with tab_scanner:
     st.caption(
         "The background scanner runs on a schedule to find new high-fit jobs and notify you. Configure thresholds here."
     )
+    if IS_CLOUD:
+        st.info(
+            "Automatic scans and job alerts aren't available on the website yet: they run on a "
+            "scheduler this site doesn't have. Your settings are saved. Use Find Jobs to search "
+            "any time."
+        )
 
     c1, c2 = st.columns(2)
     auto_save_threshold = c1.slider(
@@ -237,7 +243,7 @@ with tab_scanner:
         format_func=lambda x: f"Every {x} hour{'s' if x > 1 else ''}",
     )
     notify_on_fresh = c2.checkbox(
-        "Enable push notifications (ntfy)",
+        "Notify me when the scanner finds new matches",
         value=bool(profile.get("notify_on_fresh", True)),
         key="prof_notify",
     )
@@ -267,6 +273,13 @@ with tab_scanner:
 
 # ── Job Alerts ─────────────────────────────────────────────────────
 with tab_alerts:
+    if IS_CLOUD:
+        # Alerts are sent by background_scanner, which runs only on the owner's Mac against
+        # the local database: website accounts would configure alerts that never fire.
+        st.info(
+            "Job alerts aren't sent from the website yet: they run on a scheduler this site "
+            "doesn't have. You can set them up now; the test buttons work."
+        )
     from job_alerts import (
         add_alert,
         remove_alert,

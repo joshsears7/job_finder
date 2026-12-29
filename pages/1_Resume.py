@@ -106,6 +106,8 @@ tab_rebuild, tab_analyze, tab_bullets, tab_edit = st.tabs(
 tab_suggestions = tab_analyze
 
 # ── Edit tab ──
+import profile_store as _ps  # noqa: E402
+
 with tab_edit:
     st.caption("Edit your resume directly. Changes update your live analysis.")
     edited_text = st.text_area(
@@ -120,6 +122,8 @@ with tab_edit:
             st.session_state.resume = new_profile
             st.session_state.resume_analysis = new_analysis
             st.session_state.resume_score = new_analysis["overall_score"]
+            # Saved, not just shown: the scanner, alerts and the next login read the stored resume.
+            _ps.set_resume_text(edited_text, user_id=st.session_state.get("active_user_id", 1))
             for k in ["dashboard_jobs", "cover_letter", "ats_result", "interview_qs"]:
                 st.session_state.pop(k, None)
             st.success(
@@ -170,7 +174,10 @@ with tab_edit:
                 st.session_state.resume_analysis = new_a
                 st.session_state.resume_score = new_a["overall_score"]
                 st.session_state.active_resume_version = _load_ver
-                st.success(f"Loaded '{_load_ver}'.")
+                _ps.set_resume_text(
+                    _vdata["text"], user_id=st.session_state.get("active_user_id", 1)
+                )
+                st.toast(f"Loaded '{_load_ver}'.")
                 st.rerun()
         else:
             st.caption("No saved versions yet — save your first version above.")
@@ -473,6 +480,7 @@ with tab_bullets:
                             st.session_state[ai_key] = rewrite_bullet_claude(
                                 b["text"], profile["raw_text"]
                             )
+                        st.session_state.pop(f"ai_b_edit_{idx}", None)
                 if st.session_state.get(local_key):
                     for _rw_label, _rw_text in st.session_state[local_key]:
                         st.markdown(

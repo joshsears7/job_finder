@@ -183,7 +183,9 @@ def health():
         conn.close()
         deps["db"] = "ok"
     except Exception as e:
-        deps["db"] = f"error: {str(e)[:80]}"
+        # Unauthenticated endpoint: driver errors name the DB host and user, so log them instead.
+        logging.getLogger(__name__).warning("health: db check failed", exc_info=True)
+        deps["db"] = f"error: {type(e).__name__}"
 
     # Claude API reachability (key configured, not a live call)
     deps["claude_api"] = "ok" if os.getenv("ANTHROPIC_API_KEY") else "unconfigured"
@@ -201,7 +203,8 @@ def health():
         stats = vs.store_stats()
         deps["vector_store"] = f"ok ({stats.get('jobs_indexed', 0)} jobs)"
     except Exception as e:
-        deps["vector_store"] = f"error: {str(e)[:60]}"
+        logging.getLogger(__name__).warning("health: vector store check failed", exc_info=True)
+        deps["vector_store"] = f"error: {type(e).__name__}"
 
     overall = (
         "ok"
@@ -271,9 +274,11 @@ def search_jobs(req: SearchRequest):
     return {"results": results, "count": len(results)}
 
 
-@app.post("/jobs/index", dependencies=[Depends(_check_key)])
+@app.post("/jobs/index", dependencies=[Depends(_check_key), Depends(_rate_limit)])
 def index_job(req: IndexJobRequest):
     """Add or update a job in the vector store."""
+    if len(req.description) > 50_000 or len(req.title) > 500 or len(req.company) > 500:
+        raise HTTPException(status_code=413, detail="payload too large")
     vs.index_job(req.job_id, req.title, req.company, req.description, req.source, req.location)
     return {"indexed": True, "job_id": req.job_id}
 
@@ -338,10 +343,10 @@ def metrics():
     return "\n".join(lines)
 
 
-@app.get("/jobs/similar/{job_id}", dependencies=[Depends(_check_key)])
+@app.get("/jobs/similar/{job_id}", dependencies=[Depends(_check_key), Depends(_rate_limit)])
 def similar_jobs(job_id: str, n: int = 5):
     """Find jobs similar to a given job."""
-    results = vs.get_similar_jobs(job_id, n_results=n)
+    results = vs.get_similar_jobs(job_id, n_results=max(1, min(n, 50)))
     return {"results": results, "count": len(results)}
 
 

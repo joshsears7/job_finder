@@ -295,6 +295,11 @@ def update_status(app_id, status, notes=None, *, user_id: int):
 def delete_app(app_id, *, user_id: int):
     with _db_lock:
         conn = _connect()
+        # Orphaned follow-ups kept the Dashboard's "Follow-ups Due" count above zero.
+        conn.execute(
+            f"DELETE FROM followup_schedule WHERE app_id={db.P} AND user_id={db.P}",
+            (app_id, user_id),
+        )
         conn.execute(
             f"DELETE FROM applications WHERE id={db.P} AND user_id={db.P}", (app_id, user_id)
         )
@@ -556,7 +561,8 @@ def get_due_followups(*, user_id: int) -> list:
                a.title, a.company, a.url, a.date_applied, a.notes
         FROM followup_schedule f
         JOIN applications a ON a.id = f.app_id
-        WHERE f.user_id={db.P} AND f.status='pending' AND f.due_date <= {db.P}
+        WHERE f.user_id={db.P} AND a.user_id=f.user_id AND f.status='pending'
+          AND f.due_date <= {db.P} AND a.status='applied'
         ORDER BY f.due_date
     """,
         (user_id, date.today().isoformat()),
@@ -631,7 +637,9 @@ def get_health_score(*, user_id: int) -> dict:
     ]
     try:
         row = conn.execute(
-            f"SELECT COUNT(*) as cnt FROM followup_schedule WHERE user_id={db.P} AND status='pending' AND due_date <= {db.P}",
+            f"SELECT COUNT(*) as cnt FROM followup_schedule f JOIN applications a ON a.id = f.app_id "
+            f"WHERE f.user_id={db.P} AND a.user_id=f.user_id AND f.status='pending' "
+            f"AND f.due_date <= {db.P} AND a.status='applied'",
             (user_id, date.today().isoformat()),
         ).fetchone()
         due_followups = dict(row).get("cnt", 0) if row else 0

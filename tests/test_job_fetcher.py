@@ -112,7 +112,6 @@ class TestFetchJobsMocked:
         "job_fetcher.fetch_jobicy",
         return_value=[_make_job(0, "Analyst", "ACME"), _make_job(1, "Engineer", "Beta Corp")],
     )
-    @patch("job_fetcher.fetch_muse", return_value=[])
     @patch("job_fetcher.fetch_remotive", return_value=[])
     @patch("job_fetcher.fetch_arbeitnow", return_value=[])
     @patch("job_fetcher.fetch_jsearch", return_value=[])
@@ -124,7 +123,6 @@ class TestFetchJobsMocked:
 
     @patch("job_fetcher.fetch_adzuna", side_effect=Exception("API down"))
     @patch("job_fetcher.fetch_jobicy", return_value=[_make_job(0)])
-    @patch("job_fetcher.fetch_muse", return_value=[])
     @patch("job_fetcher.fetch_remotive", return_value=[])
     @patch("job_fetcher.fetch_arbeitnow", return_value=[])
     def test_one_source_failure_does_not_crash(self, *mocks):
@@ -135,7 +133,6 @@ class TestFetchJobsMocked:
 
     @patch("job_fetcher.fetch_adzuna", side_effect=Exception("down"))
     @patch("job_fetcher.fetch_jobicy", side_effect=Exception("down"))
-    @patch("job_fetcher.fetch_muse", side_effect=Exception("down"))
     @patch("job_fetcher.fetch_remotive", side_effect=Exception("down"))
     @patch("job_fetcher.fetch_arbeitnow", side_effect=Exception("down"))
     @patch("charlotte_jobs.fetch_all_charlotte_design_jobs", side_effect=Exception("down"))
@@ -147,7 +144,6 @@ class TestFetchJobsMocked:
 
     @patch("job_fetcher.fetch_adzuna", return_value=[_make_job(i) for i in range(20)])
     @patch("job_fetcher.fetch_jobicy", return_value=[])
-    @patch("job_fetcher.fetch_muse", return_value=[])
     @patch("job_fetcher.fetch_remotive", return_value=[])
     @patch("job_fetcher.fetch_arbeitnow", return_value=[])
     def test_result_count_respected(self, *mocks):

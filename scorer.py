@@ -41,16 +41,11 @@ _CONTACT_RE = re.compile(
     r"@|\(?\d{3}\)?[\s.\-]\d{3}[\s.\-]\d{4}|linkedin\.com|github\.com|http", re.IGNORECASE
 )
 
-# Skills that are short enough to produce false positive substring matches
-# Use word-boundary matching for these instead of plain substring
-_SHORT_SKILLS = {s for s in COMMON_SKILLS if len(s) <= 4 and s.isalpha()}
-
 
 def _skill_in_text(skill: str, text_lower: str) -> bool:
-    """Check if a skill appears in text. Uses word boundaries for short skills."""
-    if skill in _SHORT_SKILLS:
-        return bool(re.search(r"\b" + re.escape(skill) + r"\b", text_lower))
-    return skill in text_lower
+    # Whole-word for every skill: substring matching counted "excellent" as Excel and
+    # "scalable" as Scala. Lookarounds instead of \b so "c++" and ".net" still match.
+    return bool(re.search(r"(?<![a-z0-9])" + re.escape(skill) + r"(?![a-z0-9])", text_lower))
 
 
 # ── Meaningful JD phrase extraction ──────────────────────────────

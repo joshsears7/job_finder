@@ -109,6 +109,7 @@ def all_stores(tmp_path, monkeypatch):
     import ab_testing
     import analytics
     import auth
+    import career_hub
     import demo_seed
     import eval_engine
     import guest
@@ -122,6 +123,7 @@ def all_stores(tmp_path, monkeypatch):
     for mod, attr, val in [
         (tracker, "_SQLITE_PATH", app_db),
         (profile_store, "_SQLITE_PATH", app_db),
+        (career_hub, "_SQLITE_PATH", app_db),
         (demo_seed, "_APP_DB", app_db),
         (demo_seed, "_ANA_DB", ana_db),
         (analytics, "_SQLITE_PATH", ana_db),

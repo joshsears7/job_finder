@@ -140,6 +140,7 @@ def fetch_hn_mentions(company: str, max_results: int = 5) -> list[dict]:
                 )
             return results
         except Exception:
+            logging.getLogger(__name__).warning("HN fetch failed", exc_info=True)
             return []
 
     return _cached(f"hn:{company}", _fetch)
@@ -313,6 +314,7 @@ def fetch_tech_signals(company_website: str) -> list[str]:
                     signals.add(label)
             return sorted(signals)[:15]
         except Exception:
+            logging.getLogger(__name__).warning("tech stack probe failed", exc_info=True)
             return []
 
     return _cached(f"tech:{company_website}", _fetch)

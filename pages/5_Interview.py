@@ -62,13 +62,17 @@ with tab_qs:
     for j in st.session_state.get("jobs", []):
         _jobs.append({**j, "key": j["id"], "label": f"{j['title']} @ {j['company']} (search)"})
     _jobs.sort(key=lambda j: "(interviewing)" not in j["label"])
-    _pre = st.session_state.pop("iq_prefill_job", None)
+    _new_pre = st.session_state.pop("iq_prefill_job", None)
+    if _new_pre:
+        st.session_state["iq_pinned_job"] = _new_pre
+    _pre = st.session_state.get("iq_pinned_job")
     if _pre:
         _jobs = [j for j in _jobs if j["key"] != _pre["id"]]
         _jobs.insert(
             0, {**_pre, "key": _pre["id"], "label": f"{_pre['title']} @ {_pre['company']}"}
         )
-        st.session_state["iq_pick"] = 0
+        if _new_pre:
+            st.session_state["iq_pick"] = 0
     _labels = [j["label"] for j in _jobs] + ["Another job (type it in)"]
     _pick = st.selectbox(
         "Interview for", range(len(_labels)), format_func=lambda i: _labels[i], key="iq_pick"
@@ -92,8 +96,24 @@ with tab_qs:
             ),
         }
 
+    import career_hub
+
     packs = st.session_state.setdefault("prep_packs", {})
     pack = packs.get(_base["key"])
+    if pack is None and job["title"] and job["company"]:
+        # Packs live on the hub, so one built last week (or before signing out) comes back.
+        pack = career_hub.get("prep_pack", career_hub.job_key(job), user_id=_uid)
+        if pack:
+            packs[_base["key"]] = pack
+    _brief = (
+        career_hub.get("company_brief", career_hub.company_key(job["company"]), user_id=_uid)
+        if job["company"]
+        else None
+    )
+    if _brief:
+        st.caption(
+            f"Using your Company Research brief on {job['company']} for the questions to ask."
+        )
     ready = bool(job["title"] and job["company"])
     if not claude_available():
         st.warning("AI prep isn't configured on this server.")
@@ -107,12 +127,16 @@ with tab_qs:
 
         with st.spinner("Preparing your interview pack..."):
             res = interview_prep.prep_pack(
-                profile["raw_text"], job, _ps_pack.get_star_stories(user_id=_uid)
+                profile["raw_text"],
+                job,
+                _ps_pack.get_star_stories(user_id=_uid),
+                company_brief=_brief,
             )
         if res is None:
             st.error(get_last_error() or "Couldn't build the prep pack. Try again.")
         else:
             packs[_base["key"]] = {**res, "job": job}
+            career_hub.post("prep_pack", career_hub.job_key(job), packs[_base["key"]], user_id=_uid)
             # Rerun so the pack first renders in its steady layout: otherwise the build run's
             # extra elements shift positions and the next rerun re-creates the expanders closed.
             st.rerun()
@@ -452,6 +476,8 @@ with tab_salary:
                     offer_amt, target_amt, neg_co, neg_role, name_neg
                 )
                 st.session_state["li_neg_scripts"] = scripts
+                for _k in ("neg_opening_display", "neg_email_display", "neg_verbal_display"):
+                    st.session_state.pop(_k, None)
 
     scripts = st.session_state.get("li_neg_scripts")
     if scripts:
@@ -609,6 +635,7 @@ with tab_debrief:
                 )
             )
             st.session_state["db_ty_result"] = streamed_ty
+            st.session_state.pop("db_ty_edit", None)
             st.rerun()
 
     _ty_out = st.session_state.get("db_ty_result", "")

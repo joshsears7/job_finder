@@ -249,6 +249,7 @@ with tab_about:
             st.caption("Claude Sonnet is writing your About section…")
             streamed = stream_plain(stream_about_claude(profile, tr_ab))
             st.session_state["li_about"] = streamed
+            st.session_state.pop("li_about_display", None)
             about = streamed
             st.rerun()
 
@@ -415,6 +416,7 @@ with tab_msgs:
             with st.spinner("Drafting your message…"):
                 dm = generate_cold_dm(profile, dm_name, dm_company, dm_role_co, dm_job)
                 st.session_state["li_cold_dm"] = dm
+                st.session_state.pop("li_dm_display", None)
 
         dm_text = st.session_state.get("li_cold_dm", "")
         if dm_text:

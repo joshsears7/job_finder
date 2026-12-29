@@ -99,6 +99,10 @@ def _dedup_jobs(jobs: list[dict]) -> list[dict]:
     def _norm(s: str) -> str:
         return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
 
+    def _level(t: str) -> str:
+        m = re.search(r"\b(i{1,3}|iv|v|[1-5]|junior|jr|senior|sr|lead|principal|staff)\b", _norm(t))
+        return m.group(1) if m else ""
+
     def _sim(a: str, b: str) -> float:
         na, nb = _norm(a), _norm(b)
         if not na or not nb:
@@ -111,7 +115,11 @@ def _dedup_jobs(jobs: list[dict]) -> list[dict]:
         for i, existing in enumerate(kept):
             co_sim = _sim(existing.get("company", ""), job.get("company", ""))
             title_sim = _sim(existing.get("title", ""), job.get("title", ""))
-            if co_sim >= 0.80 and title_sim >= 0.75:
+            loc_a, loc_b = _norm(existing.get("location", "")), _norm(job.get("location", ""))
+            # Same role in two cities, or "Analyst I" vs "Analyst II", are separate openings.
+            same_place = not loc_a or not loc_b or _sim(loc_a, loc_b) >= 0.8
+            same_level = _level(existing.get("title", "")) == _level(job.get("title", ""))
+            if co_sim >= 0.80 and title_sim >= 0.75 and same_place and same_level:
                 # Keep whichever has salary data; otherwise keep first seen
                 if job.get("salary_min") and not existing.get("salary_min"):
                     kept[i] = job
@@ -120,6 +128,12 @@ def _dedup_jobs(jobs: list[dict]) -> list[dict]:
         if not is_dup:
             kept.append(job)
     return kept
+
+
+def _is_design_role(role: str) -> bool:
+    return bool(
+        re.search(r"design|ux|ui\b|creative|graphic|illustrat|visual|brand", role or "", re.I)
+    )
 
 
 ADZUNA_APP_ID = os.getenv("ADZUNA_APP_ID", "")
@@ -291,58 +305,6 @@ def fetch_jobicy(role, country="", num_results=20):
     except Exception as e:
         _warn("Jobicy", str(e))
         return []
-
-
-# ── The Muse ─────────────────────────────────────────────────────
-
-
-def fetch_muse(role, num_results=15):
-    url = "https://www.themuse.com/api/public/jobs"
-    keywords = [w.lower() for w in role.split() if len(w) > 2]
-    collected = []
-
-    for page in range(6):
-        if len(collected) >= num_results * 4:
-            break
-        try:
-            r = requests.get(url, params={"page": page, "descending": "true"}, timeout=10)
-            r.raise_for_status()
-            results = r.json().get("results", [])
-            if not results:
-                break
-            collected.extend(results)
-        except Exception:
-            break
-
-    jobs = []
-    for j in collected:
-        title = j.get("name", "").lower()
-        desc = _strip_html(j.get("contents", ""))
-        # Require all keywords in title OR all keywords in description (strict match)
-        title_match = not keywords or all(kw in title for kw in keywords)
-        desc_match = not keywords or all(kw in desc.lower() for kw in keywords)
-        if not (title_match or desc_match):
-            continue
-        locs = j.get("locations", [])
-        loc = locs[0].get("name", "Remote") if locs else "Remote"
-        jobs.append(
-            {
-                "id": f"mu_{j.get('id', '')}",
-                "title": j.get("name", ""),
-                "company": j.get("company", {}).get("name", "Unknown"),
-                "location": loc,
-                "salary_min": None,
-                "salary_max": None,
-                "description": desc,
-                "url": j.get("refs", {}).get("landing_page", ""),
-                "source": "The Muse",
-                "date": (j.get("publication_date") or "")[:10],
-                "country": "us",
-            }
-        )
-        if len(jobs) >= num_results:
-            break
-    return jobs
 
 
 # ── Remotive ─────────────────────────────────────────────────────
@@ -859,13 +821,12 @@ def fetch_jobs_multicity(role, selected_cities, num_per_city=10, companies=None)
     if "🌍 Remote" in selected_cities:
         remote_jobs = []
         remote_jobs += fetch_jobicy(role, "", num_per_city)
-        remote_jobs += fetch_muse(role, num_per_city)
         remote_jobs += fetch_remotive(role, num_per_city)
         for j in remote_jobs:
             j["city_label"] = "🌍 Remote"
         all_jobs += remote_jobs
 
-    if "🏙️ Charlotte" in selected_cities:
+    if "🏙️ Charlotte" in selected_cities and _is_design_role(role):
         try:
             from charlotte_jobs import fetch_all_charlotte_design_jobs
 
@@ -916,7 +877,9 @@ def fetch_jobs(role, location="", num_results=20):
     if ADZUNA_APP_ID and ADZUNA_APP_KEY:
         _add(fetch_adzuna(role, location, country_for(location), num_results))
 
-    if "charlotte" in location.lower():
+    # charlotte_jobs is a design-only source that also emits placeholder rows; a nurse or analyst
+    # search in Charlotte got design jobs dated today.
+    if "charlotte" in location.lower() and _is_design_role(role):
         try:
             from charlotte_jobs import fetch_all_charlotte_design_jobs
 
@@ -927,7 +890,6 @@ def fetch_jobs(role, location="", num_results=20):
     with ThreadPoolExecutor(max_workers=5) as pool:
         futures = [
             _in_ctx(pool, fetch_jobicy, role, "", 12),
-            _in_ctx(pool, fetch_muse, role, 10),
             _in_ctx(pool, fetch_remotive, role, 12),
             _in_ctx(pool, fetch_arbeitnow, role, 10),
             _in_ctx(pool, fetch_jsearch, role, location, 10),

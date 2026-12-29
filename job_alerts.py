@@ -244,7 +244,8 @@ def run_alerts(*, user_id: int) -> dict:
 
         resume_text = profile_store.get_resume_text(user_id=user_id)
     alerts = config.get("alerts", [])
-    seen_ids = set(config.get("seen_ids", []))
+    seen_order = list(config.get("seen_ids", []))
+    seen_ids = set(seen_order)
 
     if not alerts:
         return {"sent": 0, "checked": 0, "error": "No alerts configured."}
@@ -267,59 +268,67 @@ def run_alerts(*, user_id: int) -> dict:
             jid = j["id"]
             if jid in seen_ids:
                 continue
-            seen_ids.add(jid)
             if scam_flags(j):
+                seen_ids.add(jid)
+                seen_order.append(jid)
                 continue
 
             score = score_job(resume_text, j["description"]) if resume_text else 0
-            if score >= min_score or not resume_text:
-                sal = ""
-                if j.get("salary_min") and j.get("salary_max"):
-                    sal = f"\n💰 ${int(j['salary_min']):,}–${int(j['salary_max']):,}"
-                body = (
-                    f"{j['company']} · {j['location']}\n"
-                    f"📊 Fit: {score}%  ·  {j['source']}{sal}\n"
-                    f"{j.get('description', '')[:120]}…"
+            if not (score >= min_score or not resume_text):
+                seen_ids.add(jid)
+                seen_order.append(jid)
+                continue
+            sal = ""
+            if j.get("salary_min") and j.get("salary_max"):
+                sal = f"\n💰 ${int(j['salary_min']):,}–${int(j['salary_max']):,}"
+            body = (
+                f"{j['company']} · {j['location']}\n"
+                f"📊 Fit: {score}%  ·  {j['source']}{sal}\n"
+                f"{j.get('description', '')[:120]}…"
+            )
+            notified = False
+            if topic and _alert_send_allowed(user_id, "alertntfy", 50):
+                notified = send_ntfy(
+                    topic, f"New: {j['title']} @ {j['company']}", body, j.get("url", "")
                 )
-                notified = False
-                if topic and _alert_send_allowed(user_id, "alertntfy", 50):
-                    notified = send_ntfy(
-                        topic, f"New: {j['title']} @ {j['company']}", body, j.get("url", "")
+            if alert_email and _alert_send_allowed(user_id, "alertmail", 20):
+                _raw_url = j.get("url", "")
+                job_url = _raw_url if str(_raw_url).startswith(("https://", "http://")) else ""
+                _e = _html.escape
+                email_html = (
+                    f"<h2 style='color:#2563eb'>{_e(j['title'])} @ {_e(j['company'])}</h2>"
+                    f"<p><b>Location:</b> {_e(j['location'])} &nbsp;|&nbsp; "
+                    f"<b>Fit Score:</b> {score}% &nbsp;|&nbsp; "
+                    f"<b>Source:</b> {_e(j['source'])}</p>"
+                    + (
+                        f"<p><b>Salary:</b> ${int(j['salary_min']):,}–${int(j['salary_max']):,}</p>"
+                        if j.get("salary_min") and j.get("salary_max")
+                        else ""
                     )
-                if alert_email and _alert_send_allowed(user_id, "alertmail", 20):
-                    _raw_url = j.get("url", "")
-                    job_url = _raw_url if str(_raw_url).startswith(("https://", "http://")) else ""
-                    _e = _html.escape
-                    email_html = (
-                        f"<h2 style='color:#2563eb'>{_e(j['title'])} @ {_e(j['company'])}</h2>"
-                        f"<p><b>Location:</b> {_e(j['location'])} &nbsp;|&nbsp; "
-                        f"<b>Fit Score:</b> {score}% &nbsp;|&nbsp; "
-                        f"<b>Source:</b> {_e(j['source'])}</p>"
-                        + (
-                            f"<p><b>Salary:</b> ${int(j['salary_min']):,}–${int(j['salary_max']):,}</p>"
-                            if j.get("salary_min") and j.get("salary_max")
-                            else ""
-                        )
-                        + f"<p>{_e(j.get('description', '')[:300])}…</p>"
-                        + (
-                            f"<p><a href='{_e(job_url, quote=True)}'>View Job →</a></p>"
-                            if job_url
-                            else ""
-                        )
+                    + f"<p>{_e(j.get('description', '')[:300])}…</p>"
+                    + (
+                        f"<p><a href='{_e(job_url, quote=True)}'>View Job →</a></p>"
+                        if job_url
+                        else ""
                     )
-                    email_ok = send_email(
-                        alert_email,
-                        f"CareerIQ: {_e(j['title'])} @ {_e(j['company'])} ({score}% match)",
-                        email_html,
-                    )
-                    notified = notified or email_ok
-                if notified:
-                    sent += 1
+                )
+                email_ok = send_email(
+                    alert_email,
+                    f"CareerIQ: {_e(j['title'])} @ {_e(j['company'])} ({score}% match)",
+                    email_html,
+                )
+                notified = notified or email_ok
+            if notified:
+                sent += 1
+                # Marked seen only once delivered: a failed send or a hit cap retries next run.
+                seen_ids.add(jid)
+                seen_order.append(jid)
 
-    # Persist seen IDs (keep last 3000)
-    config["seen_ids"] = list(seen_ids)[-3000:]
-    config["last_run"] = datetime.now().isoformat()
-    save_config(config, user_id=user_id)
+    # Re-read before saving: the user may have edited alerts or the topic during this run.
+    latest = load_config(user_id=user_id)
+    latest["seen_ids"] = seen_order[-3000:]
+    latest["last_run"] = datetime.now().isoformat()
+    save_config(latest, user_id=user_id)
 
     return {"sent": sent, "checked": checked, "error": None}
 

@@ -50,6 +50,13 @@ def render(profile: dict, *, job: dict | None = None, k: str = "rb"):
             key=f"{k}_go",
             disabled=not jd.strip(),
         )
+    # A result built from an older resume, or a different pasted posting, must not be offered
+    # as current: "Use as my resume" would overwrite the new resume with the old rebuild.
+    _src = st.session_state.get(f"{k}_source")
+    _jd_prev = st.session_state.get(f"{k}_jd_used")
+    if _src is not None and (_src != profile["raw_text"] or (job is not None and _jd_prev != jd)):
+        for suffix in ("result", "source", "jd_used"):
+            st.session_state.pop(f"{k}_{suffix}", None)
     if go:
         with st.spinner("Rebuilding your resume..."):
             res = rb.rebuild_resume(profile["raw_text"], jd, role)

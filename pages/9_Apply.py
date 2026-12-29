@@ -34,7 +34,11 @@ if not profile:
 
 # ── Pick the job ─────────────────────────────────────────────────
 all_saved = tracker.get_all(user_id=uid)
-prefill = st.session_state.pop("apply_pkg_job", None)
+_new_prefill = st.session_state.pop("apply_pkg_job", None)
+if _new_prefill:
+    # Pinned, not just popped: the next button click reruns the page and the job must still be listed.
+    st.session_state["apply_pinned_job"] = _new_prefill
+prefill = st.session_state.get("apply_pinned_job")
 options = []
 if prefill:
     options.append({**prefill, "_label": f"{prefill['title']} @ {prefill['company']}"})
@@ -60,7 +64,7 @@ for j in st.session_state.get("jobs", []):
 st.markdown("<div class='section-tag'>1 · The job</div>", unsafe_allow_html=True)
 if options:
     labels = [o["_label"] for o in options] + ["Another job (paste it)"]
-    if prefill:
+    if _new_prefill:
         st.session_state["apply_job_sel"] = 0
     idx = st.selectbox(
         "Job",
@@ -104,6 +108,14 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+import career_hub  # noqa: E402
+from interview_prep import _stories_text, brief_text  # noqa: E402
+
+_hub = career_hub.for_job(job, user_id=uid) if job.get("company") else {}
+if _hub.get("fit_assessment"):
+    with st.expander("Your fit assessment for this job (from Find Jobs)"):
+        st.text(_hub["fit_assessment"])
+
 # ── Tailored resume ──────────────────────────────────────────────
 st.markdown("<div class='section-tag'>2 · Your resume, tailored</div>", unsafe_allow_html=True)
 rebuild_ui.render(profile, job=job, k="ap")
@@ -111,15 +123,31 @@ rebuild_ui.render(profile, job=job, k="ap")
 # ── Cover letter ─────────────────────────────────────────────────
 st.markdown("<div class='section-tag'>3 · Cover letter</div>", unsafe_allow_html=True)
 letters = st.session_state.setdefault("ap_letters", {})
-letter = letters.get(job["id"], "")
+letter = letters.get(job["id"], "") or _hub.get("cover_letter", "")
+if _hub.get("company_brief"):
+    st.caption(f"The letter will use your Company Research brief on {job['company']}.")
 cl_label = "Write a new version" if letter else "Write my cover letter"
 if st.button(cl_label, key=f"ap_cl_go_{job['id']}", type="secondary" if letter else "primary"):
     with st.spinner("Writing your cover letter..."):
-        letter = stream_plain(stream_cover_letter_claude(profile, job))
+        import profile_store as _ps_cl
+
+        letter = stream_plain(
+            stream_cover_letter_claude(
+                profile,
+                job,
+                company_brief=brief_text(_hub["company_brief"])
+                if _hub.get("company_brief")
+                else "",
+                stories=_stories_text(_ps_cl.get_star_stories(user_id=uid)),
+            )
+        )
     if get_last_error():
         st.error(get_last_error())
     else:
         letters[job["id"]] = letter
+        if job.get("company"):
+            career_hub.post("cover_letter", career_hub.job_key(job), letter, user_id=uid)
+        st.session_state.pop(f"ap_cl_{job['id']}", None)
         _analytics.track("cover_letter_generated", meta=job["title"])
         st.rerun()
 if letter:
@@ -146,17 +174,26 @@ if url.startswith(("https://", "http://")):
 saved_id = None
 if str(job["id"]).startswith("saved_"):
     saved_id = int(str(job["id"])[6:])
+if saved_id is None:
+    # A search result can already be in the tracker; without this an interview would be
+    # downgraded to "applied".
+    saved_id = next((a["id"] for a in all_saved if a["job_id"] == job["id"]), None)
 status = next((a["status"] for a in all_saved if a["id"] == saved_id), None)
 if job["id"] != "manual" and status in (None, "saved"):
     if a2.button("I applied: track it", use_container_width=True, key=f"ap_mark_{job['id']}"):
         if saved_id is None:
-            tracker.save_job(job, score=job.get("score", 0) or 0, user_id=uid)
+            tracker.save_job(
+                job,
+                score=job.get("score", 0) or 0,
+                resume_version=st.session_state.get("active_resume_version"),
+                user_id=uid,
+            )
             saved_id = next(
                 (a["id"] for a in tracker.get_all(user_id=uid) if a["job_id"] == job["id"]), None
             )
         if saved_id is not None:
             tracker.update_status(saved_id, "applied", user_id=uid)
-            st.success("Tracked as applied. A follow-up reminder is set for 7 days from now.")
+            st.toast("Tracked as applied. A follow-up reminder is set for 7 days from now.")
             st.rerun()
 elif status and status != "saved":
-    a2.caption(f"Status in your tracker: {xe(status)}")
+    a2.caption(f"Status in your tracker: {status}")

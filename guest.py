@@ -25,6 +25,7 @@ _STORES = {
         "resume_versions",
         "contacts",
         "user_profiles",
+        "career_facts",
     ],
     # Children first: ab_applications references ab_versions.
     _DIR / "ab_testing.db": ["ab_applications", "ab_versions"],
@@ -67,6 +68,7 @@ def _ensure_stores():
     # export or delete before ever touching (say) A/B testing, so make every table exist.
     import ab_testing
     import analytics
+    import career_hub
     import eval_engine
     import profile_store
     import tracker
@@ -78,6 +80,7 @@ def _ensure_stores():
     analytics._init()
     eval_engine._init()
     ab_testing._init()
+    career_hub.init()
 
 
 def _erase_all(user_id: int) -> bool:

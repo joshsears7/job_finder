@@ -24,13 +24,17 @@ db = os.path.join(ROOT, "applications.db")
 if os.path.exists(db):
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = con.execute(
-        "select run_at, jobs_found, jobs_saved from scanner_runs order by id desc limit 6"
+        "select run_at, jobs_found, jobs_saved, duration_secs from scanner_runs "
+        "order by id desc limit 6"
     ).fetchall()
     con.close()
     if rows:
         last = dt.datetime.fromisoformat(rows[0][0])
         if dt.datetime.now() - last > dt.timedelta(hours=30):
             add("med", "scanner", f"last scan {last:%m-%d %H:%M}")
+        if (rows[0][3] or 0) > 600:
+            # Normal scans take 10-120s; a long one means a source is hanging on timeouts.
+            add("med", "scanner", f"last scan took {rows[0][3]:.0f}s")
         if all(r[1] == 0 for r in rows[:3]):
             add("HIGH", "scanner", "last 3 scans found 0 jobs")
         week = dt.datetime.now() - dt.timedelta(days=7)
@@ -38,6 +42,63 @@ if os.path.exists(db):
             add("med", "scanner", "0 jobs saved in 7 days")
 else:
     add("HIGH", "applications.db", "missing")
+
+
+# Framework (registry.py): every module mapped, nothing dormant imported, every launchd
+# component loaded. tests/test_framework.py enforces the same on push; this catches a file
+# added and run locally without a push, and a LaunchAgent that was unloaded.
+try:
+    import ast
+    import sys
+
+    sys.path.insert(0, ROOT)
+    import registry
+
+    files = set()
+    for sub in ("", "pages", "scripts"):
+        d = os.path.join(ROOT, sub)
+        if os.path.isdir(d):
+            files |= {
+                os.path.join(sub, f) if sub else f for f in os.listdir(d) if f.endswith(".py")
+            }
+    unlisted = sorted(files - set(registry.all_listed()))
+    if unlisted:
+        add("HIGH", "registry", f"unregistered modules: {', '.join(unlisted[:5])}")
+    dormant = {
+        os.path.splitext(os.path.basename(d))[0]
+        for d in registry.DORMANT
+        if not d.startswith("pages/")
+    }
+    for rel in sorted(files - set(registry.DORMANT)):
+        try:
+            with open(os.path.join(ROOT, rel)) as fh:
+                tree = ast.parse(fh.read())
+        except SyntaxError as e:
+            add("HIGH", rel, f"syntax error: {e}")
+            continue
+        mods = {
+            a.name.split(".")[0]
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Import)
+            for a in n.names
+        }
+        mods |= {
+            n.module.split(".")[0]
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module
+        }
+        if mods & dormant:
+            add("med", "registry", f"{rel} imports dormant {sorted(mods & dormant)}")
+    loaded = subprocess.run(
+        ["launchctl", "list"], capture_output=True, text=True, timeout=30
+    ).stdout
+    for mod, c in registry.COMPONENTS.items():
+        if c["trigger"].startswith("launchd:"):
+            label = c["trigger"].split(":", 1)[1]
+            if label not in loaded:
+                add("HIGH", mod, f"LaunchAgent {label} not loaded")
+except Exception as e:
+    add("HIGH", "registry", f"framework check crashed: {type(e).__name__}: {e}")
 
 
 # Deploy drift: the public app builds from origin/master, and work once sat

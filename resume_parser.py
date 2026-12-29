@@ -29,7 +29,6 @@ SKILL_ALIASES: dict[str, str] = {
     "torch": "pytorch",
     "node": "node.js",
     "nodejs": "node.js",
-    "next": "next.js",
     "nextjs": "next.js",
     "vue.js": "vue",
     "vuejs": "vue",
@@ -321,13 +320,8 @@ def parse_resume(text: str) -> dict:
     skills = []
     for skill in COMMON_SKILLS:
         skill_l = skill.lower()
-        # Word-boundary for short skills to avoid false positives
-        if len(skill_l) <= 4 and skill_l.isalpha():
-            if re.search(r"\b" + re.escape(skill_l) + r"\b", text_lower):
-                skills.append(skill)
-        else:
-            if skill_l in text_lower:
-                skills.append(skill)
+        if re.search(r"(?<![a-z0-9])" + re.escape(skill_l) + r"(?![a-z0-9])", text_lower):
+            skills.append(skill)
 
     # Expand abbreviations / aliases
     skills += _resolve_aliases(text_lower, skills)

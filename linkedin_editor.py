@@ -884,7 +884,7 @@ def generate_salary_negotiation(
         f"Say: 'I understand. Could we meet in the middle at ${mid:,}? "
         f"And if base is fixed, is there room on signing bonus or equity?'\n\n"
         f"Walk-away line: 'I appreciate the offer and I want to make this work. "
-        f"My minimum to make the move is ${int(offer_amount * 1.08):,}. "
+        f"My minimum to make the move is ${min(int(offer_amount * 1.08), mid):,}. "
         f"If that's not possible, I'll need to respectfully decline — though I hope we can find a path forward.'"
     )
 

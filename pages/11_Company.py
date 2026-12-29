@@ -73,6 +73,29 @@ if go and company_name.strip():
             progress_callback=_progress,
         )
         st.session_state["cr_dossier"] = dossier
+        if dossier and dossier.get("summary"):
+            import career_hub
+
+            # The brief feeds Interview Prep and the cover letter for any job at this company.
+            career_hub.post(
+                "company_brief",
+                career_hub.company_key(company_name),
+                {
+                    k: dossier.get(k)
+                    for k in (
+                        "company",
+                        "summary",
+                        "culture_read",
+                        "talking_points",
+                        "why_apply",
+                        "red_flags",
+                        "recruiter_angle",
+                        "likely_interview_qs",
+                        "fetched_at",
+                    )
+                },
+                user_id=st.session_state.get("active_user_id", 1),
+            )
     except Exception as e:
         st.error(f"Research failed: {e}")
         st.stop()
@@ -306,7 +329,7 @@ with tab_news:
             url = str(item.get("url", "")).strip()
             title = xe(item.get("title", ""))
             link_html = (
-                f"<a href='{url}' target='_blank' style='color:#f59e0b;font-weight:600;"
+                f"<a href='{xe(url)}' target='_blank' style='color:#f59e0b;font-weight:600;"
                 f"font-size:13px;text-decoration:none'>{title}</a>"
                 if url.startswith("http")
                 else f"<span style='color:#e2e8f0;font-size:13px'>{title}</span>"

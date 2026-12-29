@@ -98,8 +98,14 @@ def _todays_tasks(apps=None, contacts=None):
         if contacts is None:
             contacts = tracker.get_contacts(user_id=st.session_state.get("active_user_id", 1))
         today = date.today()
+        # A follow-up marked sent or skipped on Track settles that application's nudge.
+        settled = {
+            f["app_id"]
+            for f in tracker.get_all_followups(user_id=st.session_state.get("active_user_id", 1))
+            if f.get("status") in ("done", "completed", "sent", "skipped")
+        }
         for a in apps:
-            if a["status"] == "applied" and a.get("date_applied"):
+            if a["status"] == "applied" and a.get("date_applied") and a["id"] not in settled:
                 try:
                     days = (today - date.fromisoformat(a["date_applied"][:10])).days
                     _co = xe(a["company"])

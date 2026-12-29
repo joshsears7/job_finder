@@ -46,8 +46,20 @@ def _cached_fetch_multicity(role: str, cities: tuple, num: int, companies: tuple
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def _cached_fetch_jobs(role: str, location: str, num: int):
-    return fetch_jobs(role, location, num)
+def _cached_fetch_jobs(role: str, location: str, num: int, companies: tuple = ()):
+    jobs = fetch_jobs(role, location, num)
+    if companies:
+        # Custom mode used to drop "Companies to watch"; only City Presets passed them on.
+        from job_fetcher import fetch_company_jobs
+
+        seen = {j["id"] for j in jobs}
+        loc = [location] if location.strip() else None
+        jobs += [
+            j
+            for j in fetch_company_jobs(role, list(companies)[:MAX_COMPANIES], loc)
+            if j["id"] not in seen
+        ]
+    return jobs
 
 
 # ── Helper functions ───────────────────────────────────────────────
@@ -389,7 +401,9 @@ if submitted:
                     )
         else:
             with st.spinner("Fetching jobs…"):
-                jobs = _cached_fetch_jobs(role.strip(), custom_loc if mode == "Custom" else "", num)
+                jobs = _cached_fetch_jobs(
+                    role.strip(), custom_loc if mode == "Custom" else "", num, tuple(companies)
+                )
 
         for src, reason in get_fetch_warnings():
             # src can contain a user-typed company name: show it as text, not Markdown
@@ -816,6 +830,16 @@ if "jobs" in st.session_state and st.session_state.jobs:
                     with st.spinner("Claude is assessing your fit…"):
                         fit = assess_fit_claude(profile, j)
                     st.session_state[f"fit_{j['id']}"] = fit
+                    if fit:
+                        import career_hub
+
+                        # Kept on the hub: Apply shows it, and it survives leaving the page.
+                        career_hub.post(
+                            "fit_assessment",
+                            career_hub.job_key(j),
+                            fit,
+                            user_id=st.session_state.get("active_user_id", 1),
+                        )
         with btn_row2[2]:
             if st.button("🔗 Similar Jobs", key=f"sim_{j['id']}", use_container_width=True):
                 st.session_state[f"show_sim_{j['id']}"] = not st.session_state.get(
@@ -849,6 +873,15 @@ if "jobs" in st.session_state and st.session_state.jobs:
                 st.caption("Similar jobs unavailable — ChromaDB index may be empty.")
 
         fit_result = st.session_state.get(f"fit_{j['id']}")
+        if fit_result is None and profile:
+            import career_hub
+
+            fit_result = career_hub.get(
+                "fit_assessment",
+                career_hub.job_key(j),
+                user_id=st.session_state.get("active_user_id", 1),
+            )
+            st.session_state[f"fit_{j['id']}"] = fit_result or ""
         if fit_result:
             st.markdown(
                 f"<div class='card-slate' style='margin-bottom:6px;border-left:4px solid #7c3aed'>"

@@ -12,6 +12,7 @@ Manual run:
 
 import html as _html
 import json
+import logging
 import os
 import smtplib
 import sys
@@ -182,22 +183,16 @@ def test_email(to_addr: str) -> bool:
 def send_ntfy(topic: str, title: str, body: str, url: str = "") -> bool:
     if not topic:
         return False
+    # JSON publish, not header fields: a title in an HTTP header failed on any non-Latin-1
+    # character (em dash, umlaut, emoji) and is a header-injection surface.
+    payload = {"topic": topic, "title": title, "message": body, "tags": ["briefcase"]}
+    if str(url).startswith(("https://", "http://")):
+        payload["click"] = url
     try:
-        headers = {
-            "Title": title,
-            "Priority": "default",
-            "Tags": "briefcase",
-        }
-        if url:
-            headers["Click"] = url
-        r = requests.post(
-            f"https://ntfy.sh/{topic}",
-            data=body.encode("utf-8"),
-            headers=headers,
-            timeout=8,
-        )
+        r = requests.post("https://ntfy.sh/", json=payload, timeout=8)
         return r.status_code < 300
-    except Exception:
+    except requests.RequestException:
+        logging.getLogger(__name__).warning("ntfy send failed", exc_info=True)
         return False
 
 
@@ -245,6 +240,7 @@ def run_alerts(*, user_id: int) -> dict:
         resume_text = profile_store.get_resume_text(user_id=user_id)
     alerts = config.get("alerts", [])
     seen_order = list(config.get("seen_ids", []))
+    attempts = dict(config.get("alert_attempts", {}))
     seen_ids = set(seen_order)
 
     if not alerts:
@@ -287,11 +283,14 @@ def run_alerts(*, user_id: int) -> dict:
                 f"{j.get('description', '')[:120]}…"
             )
             notified = False
+            tried = False
             if topic and _alert_send_allowed(user_id, "alertntfy", 50):
+                tried = True
                 notified = send_ntfy(
                     topic, f"New: {j['title']} @ {j['company']}", body, j.get("url", "")
                 )
             if alert_email and _alert_send_allowed(user_id, "alertmail", 20):
+                tried = True
                 _raw_url = j.get("url", "")
                 job_url = _raw_url if str(_raw_url).startswith(("https://", "http://")) else ""
                 _e = _html.escape
@@ -320,13 +319,19 @@ def run_alerts(*, user_id: int) -> dict:
                 notified = notified or email_ok
             if notified:
                 sent += 1
-                # Marked seen only once delivered: a failed send or a hit cap retries next run.
+            elif tried:
+                attempts[jid] = attempts.get(jid, 0) + 1
+            # Seen once delivered, or after 3 failed sends (a permanent failure must not retry
+            # forever and spend the daily cap). Skipped only for the cap: not an attempt.
+            if notified or attempts.get(jid, 0) >= 3:
                 seen_ids.add(jid)
                 seen_order.append(jid)
+                attempts.pop(jid, None)
 
     # Re-read before saving: the user may have edited alerts or the topic during this run.
     latest = load_config(user_id=user_id)
     latest["seen_ids"] = seen_order[-3000:]
+    latest["alert_attempts"] = dict(list(attempts.items())[-500:])
     latest["last_run"] = datetime.now().isoformat()
     save_config(latest, user_id=user_id)
 

@@ -204,3 +204,67 @@ def test_scam_flags_ignore_variation_selectors_and_fillers():
 
     assert scam_flags({"description": "Interview via Tele️gram"})
     assert scam_flags({"description": "Interview via Teleㅤgram"})
+
+
+def _one_job(monkeypatch, title="Analyst — EMEA"):
+    import job_fetcher
+
+    monkeypatch.setattr(
+        job_fetcher,
+        "fetch_jobs_multicity",
+        lambda *a, **k: [
+            {
+                "id": "j1",
+                "title": title,
+                "company": "Düsseldorf GmbH",
+                "location": "Remote",
+                "source": "t",
+                "description": "x",
+            }
+        ],
+    )
+
+
+def test_failed_alert_retries_then_stops_after_three(all_stores, monkeypatch):
+    import job_alerts
+
+    _one_job(monkeypatch)
+    job_alerts.add_alert("Analyst", ["🌍 Remote"], 0, user_id=3)
+    job_alerts.set_ntfy_topic("t", user_id=3)
+    calls = []
+    monkeypatch.setattr(job_alerts, "send_ntfy", lambda *a, **k: calls.append(1) and False)
+    for _ in range(5):
+        job_alerts.run_alerts(user_id=3)
+    assert len(calls) == 3, "a permanently failing alert must stop retrying"
+    assert "j1" in job_alerts.load_config(user_id=3)["seen_ids"]
+
+
+def test_delivered_alert_sent_once(all_stores, monkeypatch):
+    import job_alerts
+
+    _one_job(monkeypatch)
+    job_alerts.add_alert("Analyst", ["🌍 Remote"], 0, user_id=4)
+    job_alerts.set_ntfy_topic("t", user_id=4)
+    calls = []
+    monkeypatch.setattr(job_alerts, "send_ntfy", lambda *a, **k: calls.append(1) or True)
+    job_alerts.run_alerts(user_id=4)
+    job_alerts.run_alerts(user_id=4)
+    assert len(calls) == 1
+
+
+def test_ntfy_sends_json_not_headers(monkeypatch):
+    import job_alerts
+
+    seen = {}
+
+    class R:
+        status_code = 200
+
+    def fake_post(url, **kw):
+        seen.update(url=url, **kw)
+        return R()
+
+    monkeypatch.setattr(job_alerts.requests, "post", fake_post)
+    assert job_alerts.send_ntfy("topic1", "Analyst — Düsseldorf 🚀", "body", "javascript:x")
+    assert seen["url"] == "https://ntfy.sh/" and "headers" not in seen
+    assert seen["json"]["title"] == "Analyst — Düsseldorf 🚀" and "click" not in seen["json"]

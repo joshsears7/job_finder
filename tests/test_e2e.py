@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     _PW_AVAILABLE = True
 except ImportError:
@@ -101,12 +101,12 @@ class TestAuthGate:
             browser.close()
 
     def test_try_demo_button_is_visible(self, app_url):
-        """'Try Live Demo' button is present before login."""
+        """The guest-sandbox button is present before login."""
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             page = browser.new_page()
             page.goto(app_url, **_NAV_OPTS)
-            btn = page.get_by_role("button", name="Try Live Demo")
+            btn = page.get_by_role("button", name="Try it free — no account needed")
             btn.wait_for(timeout=15_000)
             assert btn.is_visible()
             browser.close()
@@ -155,13 +155,13 @@ class TestDemoFlow:
     }"""
 
     def test_demo_login_shows_dashboard_content(self, app_url):
-        """Clicking 'Try Live Demo' renders the post-login dashboard."""
+        """Clicking the guest-sandbox button renders the post-login dashboard."""
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             page = browser.new_page()
             page.goto(app_url, **_NAV_OPTS)
 
-            page.get_by_role("button", name="Try Live Demo").click()
+            page.get_by_role("button", name="Try it free — no account needed").click()
             # Poll DOM — WebSocket rerun isn't captured by networkidle
             page.wait_for_function(self._POST_LOGIN_JS, timeout=30_000)
 
@@ -188,11 +188,12 @@ class TestDemoFlow:
             # Confirm auth form is present before clicking
             assert page.get_by_role("tab", name="Sign In").count() > 0
 
-            page.get_by_role("button", name="Try Live Demo").click()
+            page.get_by_role("button", name="Try it free — no account needed").click()
             page.wait_for_function(self._POST_LOGIN_JS, timeout=30_000)
 
-            # The auth-gate Sign In tab should be gone after login
-            assert page.get_by_role("tab", name="Sign In").count() == 0
+            # The auth-gate Sign In tab should be gone after login. Streamlit keeps the old
+            # tree for ~5-8 s while the rerun lands, so wait for it rather than sample once.
+            expect(page.get_by_role("tab", name="Sign In")).to_have_count(0, timeout=20_000)
             browser.close()
 
     def test_demo_login_shows_resume_section(self, app_url):
@@ -202,7 +203,7 @@ class TestDemoFlow:
             page = browser.new_page()
             page.goto(app_url, **_NAV_OPTS)
 
-            page.get_by_role("button", name="Try Live Demo").click()
+            page.get_by_role("button", name="Try it free — no account needed").click()
             page.wait_for_function(self._POST_LOGIN_JS, timeout=30_000)
 
             has_resume_ui = (

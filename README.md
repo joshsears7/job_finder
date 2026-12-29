@@ -11,7 +11,7 @@
 
 ## Live Demo
 
-**[mycareeriq.streamlit.app](https://mycareeriq.streamlit.app)** — click Try Live Demo to explore without an account.
+**[mycareeriq.streamlit.app](https://mycareeriq.streamlit.app)** — click "Try it free — no account needed" to explore without an account.
 
 ---
 
@@ -149,7 +149,7 @@ cp .env.example .env
 streamlit run app.py
 ```
 
-Open `http://localhost:8501` — click **Try Live Demo** to explore without creating an account.
+Open `http://localhost:8501` — click **Try it free — no account needed** to explore without creating an account.
 
 ### Environment Variables
 
